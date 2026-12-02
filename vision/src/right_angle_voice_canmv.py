@@ -152,8 +152,10 @@ def drive(sensor, channel, gray, sender, voice, evidence, phone=None, joint=Fals
     detector = RightAngleRoute(predictive=True, joint=joint, front_to_axle_cm=front_to_axle_cm)
     origin = time.ticks_ms()
     detector.clock = lambda: time.ticks_diff(time.ticks_ms(), origin)
-    voice.play(READY_REPLY)
+    if not joint:
+        voice.play(READY_REPLY)
     pending_go = run_until = None
+    go_acknowledged = False
     phone_ms = 0
     print('[RIGHT ANGLE VOICE] ready v%d' % sender.wire_version)
     while True:
@@ -179,6 +181,12 @@ def drive(sensor, channel, gray, sender, voice, evidence, phone=None, joint=Fals
         if pending_go is not None:
             remaining = (700 if joint else 200) - time.ticks_diff(sent, pending_go)
             if packet is not None and packet[6] in (1, 9) and packet[7] >= 40 and remaining > 0:
+                if joint and not go_acknowledged:
+                    # 先确认有当前路径，再回应“我在”。播完后重新取图绑定START。
+                    voice.play(READY_REPLY)
+                    go_acknowledged = True
+                    pending_go = time.ticks_ms()
+                    continue
                 evidence.go_at = sent  # 串口异常时finally仍可保存窗口起点。
                 sender.start(packet)
                 run_until = time.ticks_add(sent, JOINT_RUN_WINDOW_MS if joint else RUN_WINDOW_MS)
@@ -212,10 +220,8 @@ def drive(sensor, channel, gray, sender, voice, evidence, phone=None, joint=Fals
         elif keyword == STOP:
             voice.play(STOP)
         elif keyword == GO and pending_go is None:
-            if joint:
-                # 先说“收到”，然后重新采一张图再发START。播报期间车辆尚未启动。
-                voice.acknowledge_go()
-            pending_go = time.ticks_ms() if joint else recognized
+            go_acknowledged = False
+            pending_go = recognized
         elif keyword in (1, 4):
             voice.play(keyword)
         if phone is not None:
@@ -235,7 +241,7 @@ def drive(sensor, channel, gray, sender, voice, evidence, phone=None, joint=Fals
             phone_ms = 0
 
 
-def main(joint=False, go_pcm=None, *, front_to_axle_cm=None):
+def main(joint=False, *, front_to_axle_cm=None):
     """初始化既有GC2093、UART2和语音资源。上电等待本地Go，退出先撤驱动。"""
     from machine import FPIOA, UART
     from media.sensor import Sensor, CAM_CHN_ID_0
@@ -262,7 +268,7 @@ def main(joint=False, go_pcm=None, *, front_to_axle_cm=None):
         sensor.set_vflip(False)
         MediaManager.init()
         media = True
-        voice = VoiceKeywords(mapping, go_pcm)
+        voice = VoiceKeywords(mapping)
         evidence = RunEvidence(sender.wire_version)
         sensor.run()
         drive(sensor, CAM_CHN_ID_0, image.GRAYSCALE, sender, voice, evidence, phone, joint,

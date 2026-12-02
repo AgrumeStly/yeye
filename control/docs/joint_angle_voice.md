@@ -1,8 +1,8 @@
 # 起点直道、左侧直角弯和钝角弯
 
-联合版候选配对为 STM32 **JointAngleVoice `0x0212001B`** 与 K230 **居中入弯版（UART v12）**。按比赛图 1 顺时针行驶，从虚线起点驶向赛道左侧，两次均右转。首弯 90°，钝角处车头转角约 39°。过钝角后继续沿斜直道循迹，直到顶部锐角前收车。STM32 固件已构建，K230 已装板并逐字节读回。STM32 下载和整车验收由主控完成。 [比赛原文](../../competition/比赛文档.pdf) [装板回执](../../testing/2026-11-25_joint_angle_voice/centered_entry_install_receipt.json)
+联合版候选配对为 STM32 **JointAngleVoice `0x0212001C`** 与 K230 **语音确认后起步版（UART v12）**。按比赛图 1 顺时针行驶，从虚线起点驶向赛道左侧，两次均右转。首弯 90°，钝角处车头转角约 39°。过钝角后继续沿斜直道循迹，直到顶部锐角前收车。STM32 固件已构建，K230 已装板并逐字节读回。STM32 下载和整车验收由主控完成。 [比赛原文](../../competition/比赛文档.pdf) [装板回执](../../testing/2026-11-25_joint_angle_voice/confirmed_go_install_receipt.json)
 
-上一个配对为 STM32 `0x0212001A` 与 K230 锐角前收车版。板上语音资源清单沿用已有归档。 [上版装板回执](../../testing/2026-11-25_joint_angle_voice/apex_install_receipt.json) [资源清单](../../testing/2026-11-25_joint_angle_voice/v12_timing_fix_release/README.md)
+上一个配对为 STM32 `0x0212001B` 与 K230 居中入弯版。板上语音资源清单沿用已有归档。 [上版装板回执](../../testing/2026-11-25_joint_angle_voice/centered_entry_install_receipt.json) [资源清单](../../testing/2026-11-25_joint_angle_voice/v12_timing_fix_release/README.md)
 
 ## 赛车线和轮速
 
@@ -18,8 +18,8 @@
 
 ## 配对准备
 
-1. K230 已写入 `/sdcard/main.py`，本地文件位于 `vision/build/joint_angle_voice_centered_release/main.py`。识别模型和就绪／Stop 音频取板上资源，“收到”随脚本交付并在上电时预载。重新生成可执行 `python vision/tools/prepare_right_angle_bundle.py --joint --output vision/build/joint_angle_voice_centered_release`，为每次生成使用新路径。
+1. K230 已写入 `/sdcard/main.py`，本地文件位于 `vision/build/joint_angle_voice_confirmed_go/main.py`。识别模型、“我在”和 Stop 音频取板上资源。重新生成可执行 `python vision/tools/prepare_right_angle_bundle.py --joint --output vision/build/joint_angle_voice_confirmed_go`，为每次生成使用新路径。
 2. 主控在 Keil5 用 **Project → Open Project** 打开 [joint_angle_voice.uvprojx](../MDK-ARM/joint_angle_voice.uvprojx)，选择 **JointAngleVoice**，使用 **Flash → Download**。配套固件输出目录为 `control/build/firmware/joint_angle_voice/`。沿用 CMSIS-DAP／SW 与 STM32F4xx 512 KB Flash 下载算法。
-3. 配对后，主控在虚线起点摆车，车头顺时针，听到“我在”、待机绿灯约每两秒亮 0.4 秒时，直接说 **Go**。视觉识别便播放“收到”，随后以新鲜路径序号发 START。绿灯常亮表示跑动，连续快闪表示故障。正常路线经过钝角后继续跑，靠近下一锐角前收车。
+3. 配对后，主控在虚线起点摆车，车头顺时针，待机绿灯约每两秒亮 0.4 秒时直接说 **Go**。识别 Go 且取得当前有效路径时播放“我在”，播完用新鲜路径序号发 START。双边清晰且远区无折角提示时，首个轮速控制周期直接请求直道巡航 105 RPM，实际加速由原轮速闭环控制。绿灯短闪表示未满足待机路径门，常亮表示跑动，连续快闪表示故障。
 
 K230 日志在 `/data/right_angle_logs/voice_NNNN.jsonl`，记录处理分区、候选数、支持格数、发送与跳过、置信度、前帧源年龄和脚本退出异常。STM32 `g_joint_stop` 留存停车瞬间的路径序号、标志、置信度、处理耗时和各类证据年龄，配合原轮速／PWM 冻结环。实车验收观察两弯连续通过、各段用时和实测轮速、触黑边次数、最小车体余量、锐角前停车位置及 Go 应答延迟。该段用于改善表 1 基本功能的时间与触线表现，语音应答对应额外功能。 [本版检查和待验项](../../project_planning/tasks/I-04-RIGHT-ANGLE.md) [比赛原文](../../competition/比赛文档.pdf)

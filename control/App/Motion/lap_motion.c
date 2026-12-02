@@ -295,6 +295,12 @@ static void voice_start(uint8_t path_sequence, uint32_t arrival, uint32_t now) {
     if (!config_valid(config)) { lap_motion_fault(LAP_CONFIG, now); return; }
     quiet_ms = 0u;
     begin_run(now, config);
+#ifdef JOINT_ANGLE_VOICE_TARGET
+    /* 清晰双边直道直接请求巡航RPM。差速仍从零平滑建立，PI及PWM/反馈保护照常生效。 */
+    if (joint_straight_path != 0u && corner_path_quality == CORNER_STRAIGHT_PAIR_QUALITY) {
+        g_corner_guide.command_rpm = config.straight_rpm;
+    }
+#endif
 }
 #endif
 /** @brief 悬空双轮测试与地面循迹分别监督；原目标始终返回0。

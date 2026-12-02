@@ -2,7 +2,6 @@
 import argparse
 import hashlib
 import json
-import wave
 from pathlib import Path
 
 
@@ -26,14 +25,7 @@ def build(allow_drive=False, *, voice=False, joint=False, front_to_axle_cm=None)
              '# RightAngle v5 current L corner + racing arc; KEY start only.\n']
     manifest = {}
     if joint:
-        parts[0] = '# 联合弯居中入弯版，UART v12，等待本地 Go。\n'
-        asset = root / 'vision/assets/go_received.wav'
-        with wave.open(str(asset), 'rb') as reply:
-            pcm = reply.readframes(reply.getnframes())
-        # 把“收到”的PCM嵌入同一个main.py，视觉板无需另传声音文件或修改热点设置。
-        parts.append('GO_RECEIVED_PCM = (\n' + ''.join('    %r\n' % pcm[i:i + 80]
-                     for i in range(0, len(pcm), 80)) + ')\n')
-        manifest['go_received.wav'] = hashlib.sha256(asset.read_bytes()).hexdigest()
+        parts[0] = '# 联合弯语音确认后起步版，UART v12，等待本地 Go。\n'
     for name in names:
         raw = (root/'vision/src'/name).read_bytes()
         manifest[name] = hashlib.sha256(raw).hexdigest()
@@ -59,7 +51,7 @@ def build(allow_drive=False, *, voice=False, joint=False, front_to_axle_cm=None)
         if name == 'right_angle_voice_canmv.py' and joint:
             source = source.replace("if __name__ == '__main__':\n    main()",
                                     "if __name__ == '__main__':\n"
-                                    f"    main(joint=True, go_pcm=GO_RECEIVED_PCM, front_to_axle_cm={front_to_axle_cm!r})")
+                                    f"    main(joint=True, front_to_axle_cm={front_to_axle_cm!r})")
         parts.append('\n# BEGIN '+name+'\n'+source+'\n')
     source = ''.join(parts)
     compile(source, 'right_angle_bundle', 'exec')
@@ -70,7 +62,7 @@ def build(allow_drive=False, *, voice=False, joint=False, front_to_axle_cm=None)
         manifest['voice_motor_start'] = True
     if joint:
         manifest['phone_preview'] = False
-        manifest['stm32_revision'] = '0x0212001B'
+        manifest['stm32_revision'] = '0x0212001C'
         manifest['front_to_axle_cm'] = front_to_axle_cm
     return source, manifest
 

@@ -48,8 +48,7 @@ def simulate(frames, keywords, *, gap_at=0, preview=None, kws_ms=0, joint=False,
         clock += kws_ms
         return keywords.get(index, 0)
 
-    voice = SimpleNamespace(poll=poll, play=lambda label: trace.append((clock, label)),
-                            acknowledge_go=lambda: trace.append((clock, 'go_reply')))
+    voice = SimpleNamespace(poll=poll, play=lambda label: trace.append((clock, label)))
     sender_type = ns['JointAngleVoiceSender' if joint else 'RightAngleVoiceSender']
     try:
         ns['drive'](SimpleNamespace(snapshot=snapshot), 0, 7,
@@ -72,7 +71,9 @@ def verify_joint_sections(folder):
     commands = [packet for packet in outgoing if packet[3] == 2]
     assert [cmd[16] for cmd in commands] == [1, 2, 2, 2]
     start = outgoing.index(commands[0])
-    assert (180, 'go_reply') in trace
+    reply = next((time for time, value in trace if value == 1), None)
+    start_time = next(time for time, value in trace if value == commands[0])
+    assert reply is not None and 180 < reply < start_time
     assert (outgoing[start - 1][6], outgoing[start - 1][7]) == (1, 80)
     assert commands[0][8] == outgoing[start - 1][5]
     assert len(saves) == 1 and saves[0][1] == 'apex_stop'
@@ -251,6 +252,11 @@ def main():
     pair = cv2.imread(str(folder / 'v03_center_0002/data_0001.jpg'), 0).tobytes()
     corner = cv2.imread(str(folder / 'push_full_lap_0001/data_0126.jpg'), 0).tobytes()
     blank = b'\xff' * len(pair)
+    trace, saves, _ = simulate([blank] * 20, {3: 2}, joint=True)
+    assert not saves and all(isinstance(item, bytes) and item[3] == 1 for _, item in trace)
+    trace, saves, _ = simulate([pair] * 4 + [blank] * 16, {3: 2}, joint=True)
+    assert any(item == 1 for _, item in trace) and not saves
+    assert all(packet[3] == 1 for packet in packets(trace))
     trace, saves, _ = simulate([pair] * 8, {})
     assert trace[0] == (0, 1) and all(packet[3] == 1 for packet in packets(trace))
     assert not saves and packets(trace)[-1][6] == 1

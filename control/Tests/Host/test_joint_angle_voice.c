@@ -28,8 +28,14 @@ static float average_target(void) {
 int main(void) {
     uint8_t late[20];
     parser_cases();
+    init(0, 0);
+    valid_path = 0;
+    ticks(600, 0);
+    command(0, 1);
+    CHECK(g_lap.state == LAP_WAIT && g_lap.starts_rejected == 1u);
+    CHECK(g_lap.left_pwm == 0u && g_lap.right_pwm == 0u);
     go();
-    ticks(1000, 0);
+    ticks(20, 0);
     CHECK(g_lap.left_target == 105.0f && g_lap.right_target == 105.0f);
     path_quality = 81;
     ticks(400, 0);
