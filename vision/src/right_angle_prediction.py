@@ -8,7 +8,7 @@ PREDICTION_GAP_MS = 240
 STRAIGHT_CONTROL_ROWS = range((72 + GRID_STEP - 1) // GRID_STEP, 216 // GRID_STEP + 1, 2)
 
 
-def turn_ahead(pixels, threshold, reference):
+def turn_ahead(pixels, threshold, reference, *, upper=False):
     """远区用少量投影格找进入前方白区的黑边；只触发备选搜索，不发转向命令。
 
     42到90是前向投影代理量。横向取距旧中线-17到+10的内部位置，跳过原边界。
@@ -17,10 +17,11 @@ def turn_ahead(pixels, threshold, reference):
     cx, cz, u_x, u_z, _, _ = reference[7]
     base = cx*u_z - cz*u_x
     dark = set()
-    for forward in (42, 48, 54, 62, 70, 80, 90):
+    depths = (42, 48, 54, 62, 70, 80, 90, 100, 108) if upper else (42, 48, 54, 62, 70, 80, 90)
+    for forward in depths:
         for lateral in (-17, -11, -5, 2, 10):
             cross = base + lateral
-            cell = _pixel(forward*u_x + cross*u_z, forward*u_z - cross*u_x)
+            cell = _pixel(forward*u_x + cross*u_z, forward*u_z - cross*u_x, min_y=24 if upper else 40)
             if cell is None or cell in dark:
                 continue
             x, y = cell % GW * GRID_STEP, cell // GW * GRID_STEP
@@ -38,7 +39,7 @@ def _project_row(gy):
             48.0 / (y + 38.11111111111108))
 
 
-def _left_rail(black, right=False):
+def _left_rail(black, right=False, *, first_y=108, white_side=False):
     """在近区多行找细黑边与它右侧的白区，拟合车道左边直线。
 
     使用未扩张黑格求中心；平行背景或断裂噪声不能用一个采样点参与拟合。
@@ -46,7 +47,7 @@ def _left_rail(black, right=False):
     单靠此结果不会确认新弯，左右边线均使用真实像素坐标和相同的白侧检查。
     """
     samples = []
-    rows = range((108 + GRID_STEP - 1) // GRID_STEP, 216 // GRID_STEP, 18 // GRID_STEP)
+    rows = range((first_y + GRID_STEP - 1) // GRID_STEP, 216 // GRID_STEP, 18 // GRID_STEP)
     edge = GW - 1 if right else 0
     step = -1 if right else 1
     for gy in rows:
@@ -63,7 +64,7 @@ def _left_rail(black, right=False):
                 white_at = index - 3 if right else index
                 if 2 <= gx - start <= 60 // GRID_STEP and not any(row[white_at:white_at + 4]):
                     z, scale = _project_row(gy)
-                    middle = (start + gx - 1) / 2
+                    middle = gx - 1 if white_side else (start + gx - 1) / 2
                     if right:
                         middle = GW - 1 - middle
                     x = (middle * GRID_STEP + 1 - 159.5) * scale
@@ -86,13 +87,15 @@ def _left_rail(black, right=False):
     return ux, uz, yaw, offset, max(ux * x + uz * z for x, z in samples)
 
 
-def fitted_outer_l(black, occupied, template, angle=math.pi / 2):
+def fitted_outer_l(black, occupied, template, angle=math.pi / 2, *, upper=False):
     """用左外边两臂的当前像素求交，返回指定右转角的已验证模板或None。
 
     横边沿左边方向的投影应近似等长，按4代理单位归桶。用不同横向
     区段计票，并验证实际连接处、两臂覆盖和内侧白区。网格和候选数有界。
     """
     rail = _left_rail(black)
+    if rail is None and upper:
+        rail = _left_rail(black, first_y=72) or _left_rail(black, first_y=90)
     if rail is None:
         return None
     ux, uz, yaw, offset, last = rail
@@ -100,7 +103,7 @@ def fitted_outer_l(black, occupied, template, angle=math.pi / 2):
     slope = 0 if right_angle else math.cos(angle) / math.sin(angle)
     start_margin = 5 if right_angle else -4
     votes = {}
-    first_row = max(GY0 + 3, (60 + GRID_STEP - 1) // GRID_STEP)
+    first_row = (24 + GRID_STEP - 1) // GRID_STEP if upper else max(GY0 + 3, (60 + GRID_STEP - 1) // GRID_STEP)
     for gy in range(first_row, min(GY1, 162 // GRID_STEP)):
         base = gy * GW
         z, scale = _project_row(gy)
@@ -121,7 +124,7 @@ def fitted_outer_l(black, occupied, template, angle=math.pi / 2):
         if support < (6 if right_angle else 4):
             break
         along = key * 4
-        join = _pixel(offset * uz + along * ux, -offset * ux + along * uz)
+        join = _pixel(offset * uz + along * ux, -offset * ux + along * uz, min_y=24 if upper else 40)
         if join is None or not occupied[join]:
             continue
         candidate = template(offset + 25, along - (25 if right_angle else 25 * math.tan(angle / 2)), yaw, angle)
@@ -148,7 +151,7 @@ def fitted_left_forecast(black, previous, template):
     return template(offset + 25, cx * ux + cz * uz, yaw, angle)
 
 
-def fitted_straight_rail(black, previous, template):
+def fitted_straight_rail(black, previous, template, *, half_width=None):
     """按当前单侧多行像素更新已知直道中线。只沿用原车道侧别，不估算新弯心。
 
     直道模型的横向截距和偏航来自当前画面。车道宽50和截距门限沿用投影代理量。
@@ -158,11 +161,12 @@ def fitted_straight_rail(black, previous, template):
     best = None
     best_error = 16.0
     for right in (False, True):
-        rail = _left_rail(black, right)
+        rail = _left_rail(black, right, white_side=half_width is not None)
         if rail is None:
             continue
         _, _, yaw, offset, _ = rail
-        center = offset - 25 if right else offset + 25
+        half = 25 if half_width is None else half_width
+        center = offset - half if right else offset + half
         angle_error = abs(yaw - old_yaw)
         if abs(center - old_offset) > 10 or angle_error > math.radians(16):
             continue
@@ -174,7 +178,7 @@ def fitted_straight_rail(black, previous, template):
     return best
 
 
-def fitted_front_edge(black, previous, template):
+def fitted_front_edge(black, previous, template, *, upper=False):
     """已知右弯后，沿预期前横线的法向取样，逐帧重估前线距离和角度。
 
     单条线约束方向和法向距离。弯心沿线坐标沿用上次模型，直到新双侧可见。
@@ -192,8 +196,9 @@ def fitted_front_edge(black, previous, template):
     for across in range(round(across_start) - 42, round(across_start) + 36, 7):
         for shift in (0, -3, 3, -6, 6, -9, 9, -12, 12, -15, 15):
             forward = depth + shift
-            cell = _pixel(across * ux - forward * uz, across * uz + forward * ux)
-            if cell is None or cell // GW < GY0 + 3 or not black[cell]:
+            cell = _pixel(across * ux - forward * uz, across * uz + forward * ux,
+                          min_y=24 if upper else 40)
+            if cell is None or (not upper and cell // GW < GY0 + 3) or not black[cell]:
                 continue
             if cell not in used:
                 used.add(cell)

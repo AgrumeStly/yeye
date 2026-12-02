@@ -25,7 +25,7 @@ def build(allow_drive=False, *, voice=False, joint=False, front_to_axle_cm=None)
              '# RightAngle v5 current L corner + racing arc; KEY start only.\n']
     manifest = {}
     if joint:
-        parts[0] = '# 联合弯路径就绪先应答，UART v12，等待本地 Go。\n'
+        parts[0] = '# 联合弯首弯外L接续及130RPM，UART v12，等待本地 Go。\n'
     for name in names:
         raw = (root/'vision/src'/name).read_bytes()
         manifest[name] = hashlib.sha256(raw).hexdigest()
@@ -34,7 +34,7 @@ def build(allow_drive=False, *, voice=False, joint=False, front_to_axle_cm=None)
             # 合入已有投影、网格、模板函数，不合入完整赛道观察器。
             source = source[:source.index('class LiteLapRoute:')].replace('GRID_STEP=4', 'GRID_STEP=6')
         if name == 'right_angle_route.py':
-            source = source.replace('from lite_lap_route import (GRID_STEP, _threshold, _grid, _pair_anchors, _template,\n'
+            source = source.replace('from lite_lap_route import (GRID_STEP, GW, GY1, _threshold, _grid, _pair_anchors, _template,\n'
                                     '                            _anchor_distance, _hypot, _point, _pixel)\n', '')
         source = '\n'.join(line for line in source.splitlines() if not line.startswith(
             ('from lap_protocol import ', 'from vision_protocol import ',
@@ -62,7 +62,7 @@ def build(allow_drive=False, *, voice=False, joint=False, front_to_axle_cm=None)
         manifest['voice_motor_start'] = True
     if joint:
         manifest['phone_preview'] = False
-        manifest['stm32_revision'] = '0x0212001C'
+        manifest['stm32_revision'] = '0x0212001D'
         manifest['front_to_axle_cm'] = front_to_axle_cm
     return source, manifest
 

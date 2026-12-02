@@ -80,7 +80,7 @@ def verify_joint_sections(folder):
     reply = next((time for time, value in trace if value == 1), None)
     start_time = next(time for time, value in trace if value == commands[0])
     assert reply is not None and reply < 240 < start_time
-    assert (outgoing[start - 1][6], outgoing[start - 1][7]) == (1, 80)
+    assert outgoing[start-1][6] == 1 and outgoing[start-1][7] in (80, 81, 82)
     assert commands[0][8] == outgoing[start - 1][5]
     assert len(saves) == 1 and saves[0][1] == 'apex_stop'
     records = saves[0][3]
@@ -90,7 +90,7 @@ def verify_joint_sections(folder):
     assert positions == sorted(positions)
     assert any(row[15] == 'right_angle' and row[13] == 'current_front_forecast' for row in records)
     assert any(row[15] == 'obtuse' and row[13] == 'current_front_forecast' for row in records)
-    assert any(row[15] == 'apex_straight' and row[12] == 80 for row in records)
+    assert any(row[15] == 'apex_straight' and row[12] in (80, 82) for row in records)
     assert records[-1][4] == 'apex_stop' and not records[-1][16]
     # 同样的实黑远区提示在本趟两弯之前只限速，不能当作本段终点。
     assert any(row[15] == 'start_straight' and row[12] == 81 for row in records)
@@ -112,7 +112,8 @@ def verify_joint_sections(folder):
     fit = dict(near_error=4, heading_proxy=0, confidence=80)
     free = detector._use_straight(dict(fit), view, 0)
     caution = detector._use_straight(dict(fit), view, 60, preview_blocked=True)
-    assert free['steering'] == caution['steering'] and free['route'] == caution['route']
+    assert free['route'] == caution['route']
+    assert caution['steering'] > free['steering']  # 左偏持续时，正向补偿逐渐增大。
     assert free['route'][2] == (4.0, 30)
     assert (free['source'], caution['source'], caution['confidence']) == ('straight_pair', 'straight_approach', 81)
     assert all(ns['centered_first_radius'](axle) == 30 for axle in (None, 0, 9.75, 19.5))
@@ -134,7 +135,7 @@ def verify_joint_sections(folder):
             dark |= ((ground_x-nearest_x)**2+(ground_z-corner)**2 <= 2.5**2) & (ground_x >= side)
         pixels = np.where(dark, 40, 160).astype(np.uint8).tobytes()
         observations.append(detector.update(pixels, index*60))
-    assert any(result['valid'] and result['source'] == 'straight_pair' for result in observations)
+    assert any(result['valid'] and result['source'] in ('straight_pair', 'straight_fast') for result in observations)
     assert all(result['steering'] >= 0 for result in observations
                if result.get('road_section') == 'right_angle' and result['stage'] == 'approach')
     assert not detector.update(b'\xff'*76800, len(observations)*60)['valid']
@@ -319,7 +320,16 @@ def verify_joint_readiness():
     assert len(commands) == 1 and commands[0][0] == 1080 and commands[0][1][16] == 1
     ordered = packets(trace)
     start_idx = ordered.index(commands[0][1])
-    assert ordered[start_idx-1][5] == commands[0][1][8] and ordered[start_idx-1][7] == 80
+    assert ordered[start_idx-1][5] == commands[0][1][8] and ordered[start_idx-1][7] == 82
+
+    # 实跑两张前横边在第36–42行的原图，旧版在这里降成白走廊。
+    issue = [p.read_bytes()[15:] for p in sorted(capture.glob('voice_0013_issue_*.pgm'))]
+    assert len(issue) == 2
+    trace, _, evidence = simulate([actual]*7 + issue*3, {5: 2}, joint=True, frame_ms=60)
+    records = evidence.records[:evidence.count]
+    assert any(row[23] == 'waiting_outer_l' and row[2] == 5 for row in records)
+    assert any(row[23] == 'confirmed_outer_l' and row[2] == 9 and row[5] > 0 for row in records)
+    assert max(row[10] or 0 for row in records) < 200
 
     trace, saves, _ = simulate([actual] * 4 + [temporary] * 5 + [actual] * 6,
                                {4: 2}, joint=True, frame_ms=60)

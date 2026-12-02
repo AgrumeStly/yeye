@@ -45,6 +45,7 @@ static uint8_t corner_path_quality, corner_front_seen;
 #define CORNER_STRAIGHT_RAIL_QUALITY 56u
 #define CORNER_STRAIGHT_PAIR_QUALITY 80u
 #define CORNER_STRAIGHT_APPROACH_QUALITY 81u
+#define CORNER_STRAIGHT_FAST_QUALITY 82u
 static uint32_t corner_rail_at;
 static uint8_t corner_rail_seen;
 static uint8_t joint_straight_path, joint_used_straight;
@@ -297,8 +298,10 @@ static void voice_start(uint8_t path_sequence, uint32_t arrival, uint32_t now) {
     begin_run(now, config);
 #ifdef JOINT_ANGLE_VOICE_TARGET
     /* 清晰双边直道直接请求巡航RPM。差速仍从零平滑建立，PI及PWM/反馈保护照常生效。 */
-    if (joint_straight_path != 0u && corner_path_quality == CORNER_STRAIGHT_PAIR_QUALITY) {
+    if (joint_straight_path != 0u && corner_path_quality == CORNER_STRAIGHT_FAST_QUALITY) {
         g_corner_guide.command_rpm = config.straight_rpm;
+    } else if (joint_straight_path != 0u && corner_path_quality == CORNER_STRAIGHT_PAIR_QUALITY) {
+        g_corner_guide.command_rpm = config.straight_rpm < 105.0f ? config.straight_rpm : 105.0f;
     }
 #endif
 }
@@ -415,10 +418,10 @@ void lap_motion_receive(const uint8_t *b, uint32_t arrival, uint32_t now) {
 #ifdef JOINT_ANGLE_VOICE_TARGET
     joint_path_flags = b[6];
     joint_processing_ms = (uint16_t)((uint16_t)b[14] | ((uint16_t)b[15] << 8));
-    /* 80、81及56共用直道误差标度。81只压低轮速，避免预瞄切换转向算法。 */
+    /* 80到82及56共用直道误差标度。82是稳定居中且无预瞄折角的高速双边。 */
     joint_straight_path = (uint8_t)(g_lap.bend == 0u &&
-        ((g_lap.history == 0u && (b[7] == CORNER_STRAIGHT_PAIR_QUALITY ||
-                                b[7] == CORNER_STRAIGHT_APPROACH_QUALITY)) ||
+        ((g_lap.history == 0u && b[7] >= CORNER_STRAIGHT_PAIR_QUALITY &&
+          b[7] <= CORNER_STRAIGHT_FAST_QUALITY) ||
          (g_lap.history != 0u && (b[7] == CORNER_STRAIGHT_RAIL_QUALITY ||
           (b[7] < 50u && joint_straight_path != 0u)))));
 #endif
@@ -702,7 +705,8 @@ void lap_motion_sample(uint32_t now, const encoder_sample_t *a, const encoder_sa
 #ifdef JOINT_ANGLE_VOICE_TARGET
         if (g_lap.history != 0u && corner_path_quality == CORNER_STRAIGHT_RAIL_QUALITY) cap = 62.0f;
         if (joint_straight_path != 0u && corner_path_quality == CORNER_STRAIGHT_APPROACH_QUALITY) cap = 80.0f;
-        /* 只有当前双边直道专用档允许105RPM。弯道和远区疑似折角保留原上限。 */
+        if (joint_straight_path != 0u && corner_path_quality == CORNER_STRAIGHT_PAIR_QUALITY) cap = 105.0f;
+        /* 仅高速当前双边允许130RPM。弯道和弱观测保留原上限。 */
         if (joint_straight_path == 0u && cap > 100.0f) cap = 100.0f;
 #endif
         if (cruise > cap) cruise = cap;

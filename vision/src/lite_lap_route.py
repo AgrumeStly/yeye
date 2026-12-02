@@ -22,7 +22,7 @@ def _hypot(x,z):
     return math.sqrt(x*x+z*z)
 
 
-def _pixel(x, z):
+def _pixel(x, z, *, min_y=40):
     """候选地面cm→像素；沿用中央20/40/60cm标定＋未验横向gain48。
 
     原点在车头投影。返回None代表画外，绝不夹到画面边缘制造假观测。
@@ -32,7 +32,7 @@ def _pixel(x, z):
         return None
     y = (7802.22222222222 - 38.11111111111108*z)/(z+15.555555555555546)
     px = 159.5+x*(y+38.11111111111108)/48.
-    if not (4 <= px < 316 and 40 <= y < 228):
+    if not (4 <= px < 316 and min_y <= y < 228):
         return None
     return int(y)//GRID_STEP*GW+int(px)//GRID_STEP
 
@@ -160,7 +160,7 @@ def _grid(pixels, threshold):
     return black,expanded,near_labels
 
 
-def _pair_anchors(black, *, rows=None):
+def _pair_anchors(black, *, rows=None, half_widths=None):
     """当前多行的双边白色走廊参照，仅用于约束模板与首次启动。
 
     候选宽度容许平面假设／姿态误差，但必须有两条分离黑段和白内侧。
@@ -189,8 +189,11 @@ def _pair_anchors(black, *, rows=None):
                 if any(black[gy*GW+i] for i in range(lo,hi)): continue
                 z=(7802.22222222222-15.555555555555546*y)/(y+38.11111111111108)
                 x=((lx+rx)/2-159.5)*48/(y+38.11111111111108)
-                pairs.append((x,z,y))
-        if len(pairs)==1: anchors.append(pairs[0])
+                pairs.append(((x,z,y), (rx-lx)*24/(y+38.11111111111108)))
+        if len(pairs)==1:
+            anchors.append(pairs[0][0])
+            if half_widths is not None:
+                half_widths.append(pairs[0][1])
     # 分离的单行巧合不足以证明两侧走廊。
     if len(anchors)<3 or max(p[2] for p in anchors)-min(p[2] for p in anchors)<16:
         return []

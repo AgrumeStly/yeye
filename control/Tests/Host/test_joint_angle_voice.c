@@ -11,10 +11,11 @@ static void command(uint8_t sequence_number, uint8_t kind) {
     submit(frame, now);
 }
 
-static void go(void) {
+static void go(uint8_t quality) {
     init(0, 0);
-    g_lap_config.straight_rpm = 105.0f;
+    g_lap_config.straight_rpm = 130.0f;
     g_lap_config.run_ms = 40000u;
+    path_quality = quality;
     ticks(600, 0);
     CHECK(g_lap.state == LAP_WAIT && g_lap.left_pwm == 0u && g_lap.right_pwm == 0u);
     command(0, 1);
@@ -34,19 +35,27 @@ int main(void) {
     command(0, 1);
     CHECK(g_lap.state == LAP_WAIT && g_lap.starts_rejected == 1u);
     CHECK(g_lap.left_pwm == 0u && g_lap.right_pwm == 0u);
-    go();
+    go(80);
     ticks(20, 0);
     CHECK(g_lap.left_target == 105.0f && g_lap.right_target == 105.0f);
-    path_quality = 81;
+    steer = 60;
     ticks(400, 0);
+    CHECK(g_lap.left_target > g_lap.right_target);
+    go(82);
+    ticks(20, 0);
+    CHECK(g_lap.left_target == 130.0f && g_lap.right_target == 130.0f);
+    path_quality = 81;
+    path();
+    ticks(220, 0);
     CHECK(g_lap.state == LAP_RUNNING && average_target() == 80.0f);
     CHECK(g_lap.left_target == g_lap.right_target);
     path_quality = 80;
     ticks(400, 0);
     CHECK(average_target() == 105.0f);
+    path_quality = 82;
     steer = 1000;
     ticks(850, 0);
-    CHECK(g_lap.left_target <= 112.01f && g_lap.right_target > 87.0f);
+    CHECK(g_lap.left_target <= 146.01f && g_lap.left_target > 140.0f && g_lap.right_target > 110.0f);
     CHECK(fabs((double)(g_lap.right_target / g_lap.left_target) - 0.88 / 1.12) < 0.001);
     path_quality = 75;
     steer = 0;
@@ -78,7 +87,7 @@ int main(void) {
     CHECK(g_lap.state == LAP_STOPPED && g_lap_last.reason == LAP_VOICE_STOP);
     CHECK(g_lap.left_pwm == 0u && g_lap.right_pwm == 0u);
 
-    go();
+    go(80);
     feed = 0;
     ticks(180, 0);
     packet(late);
@@ -88,7 +97,7 @@ int main(void) {
     CHECK(g_lap.state == LAP_RUNNING);
     ticks(25, 0);
     CHECK(g_lap.state == LAP_FAULT && g_lap.reason == LAP_LINK);
-    go();
+    go(80);
     mode = 2;
     ticks(600, 0);
     CHECK(g_lap.state == LAP_FAULT && g_lap.reason == LAP_NO_FEEDBACK);

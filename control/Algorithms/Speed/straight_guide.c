@@ -6,8 +6,16 @@
 #ifdef JOINT_ANGLE_VOICE_TARGET
 #include "corner_guide.h"
 #define STRAIGHT_CRUISE_LIMIT CORNER_CRUISE_MAX_RPM
+#define STRAIGHT_WHEEL_LIMIT JOINT_STRAIGHT_WHEEL_LIMIT_RPM
+#define STRAIGHT_BRAKE_RATE 240.0f
+#define STEER_ENTER 0.025f
+#define STEER_EXIT 0.012f
 #else
 #define STRAIGHT_CRUISE_LIMIT 100.0f
+#define STRAIGHT_WHEEL_LIMIT 112.0f
+#define STRAIGHT_BRAKE_RATE 100.0f
+#define STEER_ENTER 0.08f
+#define STEER_EXIT 0.04f
 #endif
 static float absolute(float x) { return x < 0.0f ? -x : x; }
 static float limit(float x, float lo, float hi) { return x < lo ? lo : (x > hi ? hi : x); }
@@ -27,21 +35,21 @@ int straight_guide_update(straight_guide_t *g, float cruise, int16_t error,
     }
     dt = (float)dt_ms / 1000.0f;
     if (g->command_rpm == 0.0f) g->command_rpm = 40.0f;
-    else g->command_rpm += limit(cruise - g->command_rpm, -100.0f * dt, 100.0f * dt);
+    else g->command_rpm += limit(cruise - g->command_rpm, -STRAIGHT_BRAKE_RATE * dt, 100.0f * dt);
     /* 一阶低通的系数随真实dt变化；死区只用于纠偏，不遮蔽应用的失线停车。 */
     g->filtered_error += ((float)error / 1000.0f - g->filtered_error) * (float)dt_ms / (80.0f + (float)dt_ms);
-    if (absolute(g->filtered_error) >= 0.08f) g->correcting = 1u;
-    else if (absolute(g->filtered_error) <= 0.04f) g->correcting = 0u;
+    if (absolute(g->filtered_error) >= STEER_ENTER) g->correcting = 1u;
+    else if (absolute(g->filtered_error) <= STEER_EXIT) g->correcting = 0u;
     desired = g->correcting != 0u ?
-        (g->filtered_error > 0.0f ? 1.0f : -1.0f) * 0.35f * (absolute(g->filtered_error) - 0.04f) : 0.0f;
+        (g->filtered_error > 0.0f ? 1.0f : -1.0f) * 0.35f * (absolute(g->filtered_error) - STEER_EXIT) : 0.0f;
     desired = limit(desired, -0.12f, 0.12f);
     step = 0.6f * dt;
     g->correction += limit(desired - g->correction, -step, step);
     g->correction = limit(g->correction, -0.12f, 0.12f);
     speed = g->command_rpm;
 #ifdef JOINT_ANGLE_VOICE_TARGET
-    /* 高速纠偏时同步缩放共同轮速，保留差速比例，任一轮目标不超过112RPM。 */
-    speed = limit(speed, 0.0f, 112.0f / (1.0f + absolute(g->correction)));
+    /* 联合直道同步缩放共同轮速，保留差速比例。弯道仍由弯道模块限制单轮112RPM。 */
+    speed = limit(speed, 0.0f, STRAIGHT_WHEEL_LIMIT / (1.0f + absolute(g->correction)));
 #endif
     *left = speed * (1.0f + g->correction);
     *right = speed * (1.0f - g->correction);
@@ -52,7 +60,8 @@ int straight_balance_update(float lt, float rt, float lm, float rm,
                             uint16_t *left, uint16_t *right, float *adjustment) {
     float difference, correction, lp, rp;
     *adjustment = 0.0f;
-    if (!(lt >= 0.0f && lt <= 112.01f && rt >= 0.0f && rt <= 112.01f) ||
+    if (!(lt >= 0.0f && lt <= STRAIGHT_WHEEL_LIMIT + 0.01f &&
+          rt >= 0.0f && rt <= STRAIGHT_WHEEL_LIMIT + 0.01f) ||
         !(lm >= 0.0f && lm <= 600.0f && rm >= 0.0f && rm <= 600.0f) ||
         *left > 500u || *right > 500u) {
         *left = *right = 0u; return 0;

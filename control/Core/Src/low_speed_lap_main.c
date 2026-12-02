@@ -228,7 +228,7 @@ void UsageFault_Handler(void) { fatal_stop(); }
 /** @brief 先撤PWM，再初始化编码器／状态与启动监督；默认只读采集，不自启。 */
 int main(void) {
 #ifdef JOINT_ANGLE_VOICE_TARGET
-    g_speed_revision = 0x0212001Cu; /* 有当前双边、Go经语音确认后，清晰直道直接请求巡航。 */
+    g_speed_revision = 0x0212001Du; /* 联合首弯上部外L接续，清晰直道130RPM。 */
 #elif defined(RIGHT_ANGLE_VOICE_TARGET)
     g_speed_revision = 0x02120015u; /* 语音首弯v9，支持当前前线连续估计。 */
 #elif defined(STRAIGHT_VOICE_TARGET)

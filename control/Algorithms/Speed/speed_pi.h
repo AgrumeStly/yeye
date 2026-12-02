@@ -4,12 +4,16 @@
 #ifndef YEYE_SPEED_PI_H
 #define YEYE_SPEED_PI_H
 #include <stdint.h>
-/* 仅SpeedSprint独立目标扩展候选范围；未定义该宏的已验程序仍为50%／120RPM。
- * 450RPM是试验搜索软件上限，不能当作本车实测能力；600RPM反馈保护仍保留。
+/* SpeedSprint允许独立搜索更高速度；联合直道提高目标RPM，PWM仍为50%。
+ * 目标上限是软件边界；600RPM反馈保护仍保留。
  */
 #ifdef SPEED_SPRINT_TARGET
 #define SPEED_PI_MAX_DUTY 1000u
 #define SPEED_PI_MAX_TARGET_RPM 450.0f
+#elif defined(JOINT_ANGLE_VOICE_TARGET)
+#include "corner_guide.h"
+#define SPEED_PI_MAX_DUTY 500u
+#define SPEED_PI_MAX_TARGET_RPM JOINT_STRAIGHT_WHEEL_LIMIT_RPM
 #else
 #define SPEED_PI_MAX_DUTY 500u
 #define SPEED_PI_MAX_TARGET_RPM 120.0f

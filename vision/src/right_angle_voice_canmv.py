@@ -33,7 +33,7 @@ class JointAngleVoiceSender(RightAngleVoiceSender):
     """联合弯配对沿用20字节帧，80／56标记旧直道双边／当前直道单边。"""
     wire_version = 12
     flags_by_source = dict(RightAngleVoiceSender.flags_by_source, current_straight_rail=5,
-                           straight_pair=1, straight_approach=1)
+                           straight_pair=1, straight_approach=1, straight_fast=1)
 
 
 class RunEvidence:
