@@ -2,11 +2,13 @@
 
 ## 当前摘要
 
-2026-12-02，主控确认过钝角仍沿斜直道继续，到顶部锐角前正常结束。本次候选 STM32 `0x0212001A` 与 K230 锐角前收车版沿用 UART v12。当前双边直道目标 105 RPM，保留单轮 112 RPM 上限、原弯速和故障保护。沿用 Go 应答并直接发令的试跑方式。Keil 构建与适用电脑回归通过，K230 装板和实车连续通过待主控验收。 [新版配对与操作](../../control/docs/joint_angle_voice.md)
+2026-12-02 装板。主控要求 K230 装板，并明确车辆默认已停稳。确认 COM10 为既有 K230D Lite 后，备份原有 1651 字节 `/sdcard/main.py`，写入锐角前收车版 164285 字节并逐字节读回一致。五项既有语音资源均存在。CanMV 连接时旧脚本发生 IDE interrupt 和软重启。写入后查询脚本为停态并断开，没有执行新入口。配套 STM32 `0x0212001A` 由主控下载，语音和实车连续通过待验。 [装板回执](../../testing/2026-11-25_joint_angle_voice/apex_install_receipt.json)
+
+2026-12-02，主控确认过钝角仍沿斜直道继续，到顶部锐角前正常结束。本次候选 STM32 `0x0212001A` 与 K230 锐角前收车版沿用 UART v12。当前双边直道目标 105 RPM，保留单轮 112 RPM 上限、原弯速和故障保护。沿用 Go 应答并直接发令的试跑方式。Keil 构建与适用电脑回归通过。 [新版配对与操作](../../control/docs/joint_angle_voice.md)
 
 构建与回放结果。JointAngleVoice Keil **0 错误、0 警告**，联合 v12 主机模型 26 项、独立语音首弯 107 项、独立首弯 601 项通过。视觉回归使用正式生成入口，重放手推整圈 72–261 帧并以 60 ms 模拟采图间隔，依次观察到直道、直角、联络段、钝角、斜直道，256 帧触发锐角前 STOP。首弯 130–135 帧候选路线离开视野，下一次发包时上一源图估算年龄达 **542 ms**，真实控制若遇到该观测间断将按 200 ms 保护停车。钝角前线续行实测像素回放正常。此次回放用于检查阶段和命令顺序，运动成功率、实际车速和锐角前余量待测。既有左轮带载无反馈仍待硬件核实。 [手推原图及采样条件](../../testing/2026-11-08_two_lap_review/review.md)
 
-本地配对文件及 SHA-256。STM32 `control/build/firmware/joint_angle_voice/` 下 BIN 为 `cf5e848defca1d2a8dabe15b3b3189b0685dc60fa7acb438d20ff7450e5d8138`，HEX 为 `b9b6349b9144b5f22a0ea56612c5cfedd58aa9739a299f27646f7d1c47c0b0a5`。K230 `vision/build/joint_angle_voice_apex_release/main.py` 为 164285 字节，SHA-256 `7952dff7705910136ee340c14ef5f198bd1995bd9f785cc3d929c3139aa6fd7f`。当前既有 K230 COM10 未出现，待设备连接及动力隔离后部署。源码、生成入口和本记录用于版本交接，构建目录保留在本机。
+本地配对文件及 SHA-256。STM32 `control/build/firmware/joint_angle_voice/` 下 BIN 为 `cf5e848defca1d2a8dabe15b3b3189b0685dc60fa7acb438d20ff7450e5d8138`，HEX 为 `b9b6349b9144b5f22a0ea56612c5cfedd58aa9739a299f27646f7d1c47c0b0a5`。K230 `vision/build/joint_angle_voice_apex_release/main.py` 为 164285 字节，SHA-256 `7952dff7705910136ee340c14ef5f198bd1995bd9f785cc3d929c3139aa6fd7f`。源码、生成入口和本记录用于版本交接，构建目录保留在本机。
 
 主控要求全面检查误停。v12 路径接收修订已完成软件检查，K230 已装并读回一致，配套 STM32 `0x02120019` 已构建。最新现场 301 ms 左轮无反馈属独立故障，带载输出仍待硬件取证。 [配对与操作](../../control/docs/joint_angle_voice.md)
 
@@ -41,7 +43,7 @@
 依赖与事实入口：
 
 - [ORG-03](ORG-03-TASK-ARCHITECTURE.md)管理架构已于2026-11-19由主控验收；[I-03直道](I-03-STRAIGHT-ASSIST.md)已有80RPM／2秒实跑确认，不重新验收基础能力。
-- 上一个有装板回执的联合配对为 STM32 `0x02120019`／K230 v12 路径接收修订。当前候选为 `0x0212001A`／K230 锐角前收车版，轮位沿用既有实证。 [操作单](../../control/docs/joint_angle_voice.md) [上版配对包](../../testing/2026-11-25_joint_angle_voice/v12_timing_fix_release/README.md)
+- 当前联合配对为 STM32 `0x0212001A`／K230 锐角前收车版，轮位沿用既有实证。 [操作单](../../control/docs/joint_angle_voice.md) [装板回执](../../testing/2026-11-25_joint_angle_voice/apex_install_receipt.json) [上版配对包](../../testing/2026-11-25_joint_angle_voice/v12_timing_fix_release/README.md)
 - 首弯现场通过基线单独保留为 STM32 `0x02120015`／K230 v9。既有 R8 `0x02120012`／v5、首次语音 `0x02120013`／v7、连续预测 `0x02120014`／v8 各有现场记录。 [v9 通过记录](../../testing/2026-11-18_right_angle/voice_v9_pass_baseline/parameters.md) [R8 现场记录](../../testing/2026-11-18_right_angle/r8_field_record.md) [R8 来源](../../testing/2026-11-18_right_angle/entry_r8_record.md)
 
 早期版本为消除 ground_07 的跑动窗口同步落盘，复用了已确认的语音直道启动及 STOP，并配对 R8 当前图像走线。78 ms 原记录包含 JSON 序列化、write 及潜在内部刷新。联合版的合并处理时序、实际 LINK 风险和触黑边情况仍以正式跑动取证。 [原接续记录](../../testing/2026-11-18_right_angle/resume_20261119.md)
