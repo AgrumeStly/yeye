@@ -1,3 +1,4 @@
 *.pgm -text
 voice_*.jsonl -text
 apex_left_stop_swd.json -text whitespace=trailing-space,space-before-tab,cr-at-eol
+centered_go_wait_swd.json -text whitespace=trailing-space,space-before-tab,cr-at-eol
