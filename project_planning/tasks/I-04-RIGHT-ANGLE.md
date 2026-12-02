@@ -2,6 +2,10 @@
 
 ## 当前摘要
 
+2026-12-02，主控明确实际顺序为小车先找路径并播“我在”，主控再喊 Go，高速起步。主控摆好车后快速实拍一张，左右黑边都入镜，原版 8 帧均为 `observation_missed`。原算法在灰度阈值 85 得到 8 行，拟合残差 0.187，先被远端覆盖 `45.90 < 50`、跨度和半段支持门拒绝。新联合版增加密集双边复扫，得到 17 行、范围 21.49–48.72，使用受当前观测支持的 44 远参照，保留最小 25 跨度、双段、残差和三帧／80 ms 的稳定门。临时摆车图仍无有效路径。 [实际起点原图](../../testing/2026-11-25_joint_angle_voice/actual_start_two_edges.pgm) [临时画面对照](../../testing/2026-11-25_joint_angle_voice/centered_go_wait_view.pgm)
+
+K230 待机路径就绪先应答，Go 只可消费随后一帧新鲜路径，短暂播报造成的采图间隔不触发重复播放。电脑回归覆盖无路不播、播报前 Go 不起步、正常 Go、重复 Go、播报后丢线和重获。K230 本机对实际起点存图回放 12 次，第 3 帧开始为 80 级当前双边，累计 10 次有效，最长 19 ms。正式新入口已写入 122201 字节，原版已备份，逐字节读回一致。已实读 STM32 运行 `0x0212001C` 并与现有固件匹配，配套保持，可重启 K230 后直接语音验收。真实车速、触边和实际语音响应待主控实跑。 [装板回执](../../testing/2026-11-25_joint_angle_voice/path_ready_install_receipt.json) [配对操作](../../control/docs/joint_angle_voice.md)
+
 2026-12-02，主控最终要求先识别并确认路径，回应“我在”，再直接高速启动。联合配对 `0x0212001C` 保留起步路径门，播完重新取新鲜路径发 START。清晰直道首个控制周期直接请求 105 RPM。弯前、急停和失线按现行规则。Keil 0 错误、0 警告，联合 31 项断言和视觉回归通过，覆盖无路径不应答也不启动、应答后丢路径不启动及清晰直道首周期 105 RPM。K230 新版已备份旧入口，写入 120625 字节并逐字节读回。STM32 配套 BIN SHA-256 为 `feebf910e13b1130ffbd246d53f7b37c9f23b34b97a3b5fa04e1af78156b231b`，由主控下载后实车验收。 [配对操作](../../control/docs/joint_angle_voice.md) [装板回执](../../testing/2026-11-25_joint_angle_voice/confirmed_go_install_receipt.json)
 
 2026-12-02，主控回报短闪、Go 有“收到”但车不动。只读 SWD 确认 Flash 匹配新固件 `0x0212001B`，STM32 持续待机，视觉包接收计数从 384 到 401，路径有效位为 0，拒绝启动计数和 UART 错误均为 0，双轮 PWM 为 0。当前记录符合 K230 没有满足起步路径门，尚未发 START。随后只运行 K230 相机和已装板识别器的隔离诊断，28 帧均为 `observation_missed`，0 帧得到有效许可。原图可见地面反光、亮线和右侧近处物体，近中区无有效黑边配对。同一帧以 60 ms 间隔重复回放，`0x0212001A` 与 `0x0212001B` 配套视觉均为 0／8 有效。保留有效路径的启动限制。连接诊断中断了 K230 正常入口，主控恢复取景后重启 K230，待绿灯由短闪变为每两秒亮约 0.4 秒即可直接 Go。原始诊断终端保存在 `vision/build/field_20261202_centered_go/terminal.txt`。 [STM32 只读记录](../../testing/2026-11-25_joint_angle_voice/centered_go_wait_swd.json) [起步现场原图](../../testing/2026-11-25_joint_angle_voice/centered_go_wait_view.pgm)
@@ -53,7 +57,7 @@ Keil 构建 0 错误、0 警告，联合控制 29 项、独立语音首弯 107 �
 依赖与事实入口：
 
 - [ORG-03](ORG-03-TASK-ARCHITECTURE.md)管理架构已于2026-11-19由主控验收；[I-03直道](I-03-STRAIGHT-ASSIST.md)已有80RPM／2秒实跑确认，不重新验收基础能力。
-- 当前联合配对为 STM32 `0x0212001C`／K230 语音确认后起步版，轮位沿用既有实证。 [操作单](../../control/docs/joint_angle_voice.md) [装板回执](../../testing/2026-11-25_joint_angle_voice/confirmed_go_install_receipt.json)
+- 当前联合配对为 STM32 `0x0212001C`／K230 路径就绪先应答版，轮位沿用既有实证。 [操作单](../../control/docs/joint_angle_voice.md) [装板回执](../../testing/2026-11-25_joint_angle_voice/path_ready_install_receipt.json)
 - 首弯现场通过基线单独保留为 STM32 `0x02120015`／K230 v9。既有 R8 `0x02120012`／v5、首次语音 `0x02120013`／v7、连续预测 `0x02120014`／v8 各有现场记录。 [v9 通过记录](../../testing/2026-11-18_right_angle/voice_v9_pass_baseline/parameters.md) [R8 现场记录](../../testing/2026-11-18_right_angle/r8_field_record.md) [R8 来源](../../testing/2026-11-18_right_angle/entry_r8_record.md)
 
 早期版本为消除 ground_07 的跑动窗口同步落盘，复用了已确认的语音直道启动及 STOP，并配对 R8 当前图像走线。78 ms 原记录包含 JSON 序列化、write 及潜在内部刷新。联合版的合并处理时序、实际 LINK 风险和触黑边情况仍以正式跑动取证。 [原接续记录](../../testing/2026-11-18_right_angle/resume_20261119.md)

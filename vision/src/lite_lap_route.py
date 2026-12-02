@@ -160,7 +160,7 @@ def _grid(pixels, threshold):
     return black,expanded,near_labels
 
 
-def _pair_anchors(black):
+def _pair_anchors(black, *, rows=None):
     """当前多行的双边白色走廊参照，仅用于约束模板与首次启动。
 
     候选宽度容许平面假设／姿态误差，但必须有两条分离黑段和白内侧。
@@ -168,7 +168,9 @@ def _pair_anchors(black):
     行搜索是局部几何检查，不提供文字／真实道路的语义证明。
     """
     anchors=[]
-    for gy in range((72+GRID_STEP-1)//GRID_STEP,216//GRID_STEP+1,2):
+    if rows is None:
+        rows = range((72+GRID_STEP-1)//GRID_STEP, 216//GRID_STEP+1, 2)
+    for gy in rows:
         runs=[]; start=None
         for gx in range(GW):
             dark=bool(black[gy*GW+gx])

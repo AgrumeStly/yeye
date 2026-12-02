@@ -9,7 +9,7 @@ from check_straight_voice import BUILD, CONTROL, ROOT
 from prepare_right_angle_bundle import build
 
 
-def simulate(frames, keywords, *, gap_at=0, preview=None, kws_ms=0, joint=False, frame_ms=50):
+def simulate(frames, keywords, *, gap_at=0, preview=None, kws_ms=0, joint=False, frame_ms=50, reply_ms=0):
     source, info = build(voice=True, joint=joint)
     wire_version = 12 if joint else 9
     assert info['wire_version'] == wire_version and not info['automatic_motor_start']
@@ -48,7 +48,13 @@ def simulate(frames, keywords, *, gap_at=0, preview=None, kws_ms=0, joint=False,
         clock += kws_ms
         return keywords.get(index, 0)
 
-    voice = SimpleNamespace(poll=poll, play=lambda label: trace.append((clock, label)))
+    def play(label, *, arm_go_after=False):
+        nonlocal clock
+        trace.append((clock, label))
+        if arm_go_after:
+            clock += reply_ms
+
+    voice = SimpleNamespace(poll=poll, play=play)
     sender_type = ns['JointAngleVoiceSender' if joint else 'RightAngleVoiceSender']
     try:
         ns['drive'](SimpleNamespace(snapshot=snapshot), 0, 7,
@@ -66,14 +72,14 @@ def verify_joint_sections(folder):
     """用真实手推原图检查进度与命令顺序，60ms为回放时基，不能当成原采样或实车时序。"""
     capture = folder / 'push_full_lap_0001'
     frames = [cv2.imread(str(capture / f'data_{index:04}.jpg'), 0).tobytes() for index in range(72, 262)]
-    trace, saves, _ = simulate(frames, {3: 2}, joint=True, frame_ms=60)
+    trace, saves, _ = simulate(frames, {4: 2}, joint=True, frame_ms=60)
     outgoing = packets(trace)
     commands = [packet for packet in outgoing if packet[3] == 2]
     assert [cmd[16] for cmd in commands] == [1, 2, 2, 2]
     start = outgoing.index(commands[0])
     reply = next((time for time, value in trace if value == 1), None)
     start_time = next(time for time, value in trace if value == commands[0])
-    assert reply is not None and 180 < reply < start_time
+    assert reply is not None and reply < 240 < start_time
     assert (outgoing[start - 1][6], outgoing[start - 1][7]) == (1, 80)
     assert commands[0][8] == outgoing[start - 1][5]
     assert len(saves) == 1 and saves[0][1] == 'apex_stop'
@@ -252,11 +258,7 @@ def main():
     pair = cv2.imread(str(folder / 'v03_center_0002/data_0001.jpg'), 0).tobytes()
     corner = cv2.imread(str(folder / 'push_full_lap_0001/data_0126.jpg'), 0).tobytes()
     blank = b'\xff' * len(pair)
-    trace, saves, _ = simulate([blank] * 20, {3: 2}, joint=True)
-    assert not saves and all(isinstance(item, bytes) and item[3] == 1 for _, item in trace)
-    trace, saves, _ = simulate([pair] * 4 + [blank] * 16, {3: 2}, joint=True)
-    assert any(item == 1 for _, item in trace) and not saves
-    assert all(packet[3] == 1 for packet in packets(trace))
+    verify_joint_readiness()
     trace, saves, _ = simulate([pair] * 8, {})
     assert trace[0] == (0, 1) and all(packet[3] == 1 for packet in packets(trace))
     assert not saves and packets(trace)[-1][6] == 1
@@ -300,6 +302,29 @@ def main():
     verify_preview_schedule(pair)
     verify_joint_sections(folder)
     print('RightAngleVoice scheduling, real corner replay, confidence expiry, phone backpressure and production v9 parser PASS')
+
+
+def verify_joint_readiness():
+    capture = ROOT / 'testing/2026-11-25_joint_angle_voice'
+    actual = (capture / 'actual_start_two_edges.pgm').read_bytes()[15:]
+    temporary = (capture / 'centered_go_wait_view.pgm').read_bytes()[15:]
+    trace, saves, _ = simulate([temporary] * 20, {3: 2, 8: 1}, joint=True)
+    assert not saves and all(isinstance(item, bytes) and item[3] == 1 for _, item in trace)
+    assert all(not packet[6] for packet in packets(trace))
+
+    trace, _, _ = simulate([actual] * 10, {1: 2, 3: 2, 7: 2, 9: 2},
+                           joint=True, frame_ms=60, reply_ms=600)
+    assert [time for time, item in trace if item == 1] == [180]
+    commands = [(time, item) for time, item in trace if isinstance(item, bytes) and item[3] == 2]
+    assert len(commands) == 1 and commands[0][0] == 1080 and commands[0][1][16] == 1
+    ordered = packets(trace)
+    start_idx = ordered.index(commands[0][1])
+    assert ordered[start_idx-1][5] == commands[0][1][8] and ordered[start_idx-1][7] == 80
+
+    trace, saves, _ = simulate([actual] * 4 + [temporary] * 5 + [actual] * 6,
+                               {4: 2}, joint=True, frame_ms=60)
+    assert sum(item == 1 for _, item in trace) == 2 and not saves
+    assert all(packet[3] == 1 for packet in packets(trace))
 
 
 if __name__ == '__main__':

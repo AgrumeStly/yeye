@@ -45,8 +45,8 @@ class StraightRoute:
         black, _, _ = _grid(pixels, threshold)
         return self.update_anchors(_pair_anchors(black), now, threshold)
 
-    def update_anchors(self, points, now, threshold):
-        """联合版复用本直道拟合和稳定门，使用同一帧已经算出的双边走廊参照。"""
+    def update_anchors(self, points, now, threshold, *, far_reference=50):
+        """拟合当前双边。远参照是有实测支持的投影代理单位，独立直道默认50。"""
         result = dict(valid=False, source='unknown', steering=0, bend=0,
                       confidence=0, support=len(points), reason='no_pair', threshold=threshold)
         timing_ok = self.last_at is None or 0 < now - self.last_at <= 150
@@ -65,7 +65,7 @@ class StraightRoute:
         denominator = sum((p[1] - mz) ** 2 for p in points)
         slope = sum((p[1] - mz) * (p[0] - mx) for p in points) / max(0.001, denominator)
         near = mx + slope * (30 - mz)
-        far = mx + slope * (50 - mz)
+        far = mx + slope * (far_reference - mz)
         residual = (sum((p[0] - mx - slope * (p[1] - mz)) ** 2 for p in points) / count) ** 0.5
         # 只比较短半段斜率会把6像素网格的一格跳变放大成假折角：
         # 2026-11-18地面第1961帧支持13行、整体残差0.475却因斜率差>0.12停车。
@@ -90,7 +90,7 @@ class StraightRoute:
                       max_residual=max_residual, half_depth_spans=half_spans)
         result.update(near_error=near, far_error=far, heading_proxy=slope,
                       residual=residual, depth_min=low, depth_max=high)
-        gates = (('depth_coverage', low <= 30 and high >= 50 and high - low >= 25),
+        gates = (('depth_coverage', low <= 30 and high >= far_reference and high - low >= 25),
                  ('position', abs(near) <= 12 and abs(far) <= 18),
                  ('heading', abs(slope) <= 0.35), ('global_fit', residual <= 1.2),
                  ('single_point_fit', max_residual <= 1.8),

@@ -12,7 +12,7 @@ from right_angle_prediction import PREDICTION_ANCHOR_MS, PREDICTION_GAP_MS, clea
 from right_angle_prediction import fitted_outer_l, fitted_left_forecast, fitted_front_edge
 from right_angle_prediction import fitted_straight_rail, STRAIGHT_CONTROL_ROWS, turn_ahead
 from straight_route import StraightRoute
-from lite_lap_route import (_threshold, _grid, _pair_anchors, _template,
+from lite_lap_route import (GRID_STEP, _threshold, _grid, _pair_anchors, _template,
                             _anchor_distance, _hypot, _point, _pixel)
 
 OBTUSE_TURN = math.radians(39)  # 图1约141°内角对应车头右转约39°。
@@ -282,7 +282,20 @@ class RightAngleRoute:
                            or candidate_exit):
             # 双边直道只扫旧算法实际使用的近／中区行，无需每帧做连通域或展开全部弯道模板。
             bands = sample_black_rows(pixels, threshold, STRAIGHT_CONTROL_ROWS)
-            straight = self.straight.update_anchors(_pair_anchors(bands), now, threshold)
+            points = _pair_anchors(bands)
+            far_reference = 50
+            if not self.first_corner and len(points) >= 7 and max(p[1] for p in points) < 50:
+                # 起点实拍的黑边清晰，但旧隔行采样缺纵向覆盖。复扫中间各行，
+                # 仍要12行真实双边白区、25单位跨度、两个独立子段及原拟合门。
+                dense_rows = range((72+GRID_STEP-1)//GRID_STEP, 216//GRID_STEP+1)
+                dense = _pair_anchors(sample_black_rows(pixels, threshold, dense_rows), rows=dense_rows)
+                if len(dense) >= 12:
+                    points, far_reference = dense, 44
+            straight = self.straight.update_anchors(points, now, threshold, far_reference=far_reference)
+            if far_reference == 44 and straight['reason'] == 'stabilizing':
+                # 该帧仅累计真实直道观测。不做冷启动全模板搜索，以免超时重置计数。
+                straight.update(stage='straight', vision_mode='near_mid_dense')
+                return straight
             if straight['valid']:
                 slope = straight['heading_proxy']
                 yaw = math.atan(slope)

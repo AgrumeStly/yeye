@@ -93,8 +93,8 @@ class VoiceKeywords:
             return GO if ready else 0
         return label if label != previous else 0
 
-    def play(self, label):
-        """仅在没有活跃运行窗口或刚发STOP后调用，因为WAV及扬声器可阻塞。"""
+    def play(self, label, *, arm_go_after=False):
+        """播放待机／停止应答。联合版的就绪提示播完即可接收新的Go。"""
         wav = self.open_reply(REPLIES[label])
         started = time.ticks_ms()
         frames = 0
@@ -109,7 +109,9 @@ class VoiceKeywords:
                 pcm = wav.read_frames(CHUNK)
         finally:
             wav.close()
-        self.after_reply(started, frames, CHUNK_MS * 2)
+        self.after_reply(started, frames, 0 if arm_go_after else CHUNK_MS * 2)
+        if arm_go_after:
+            self.go_ready = True
 
     @staticmethod
     def stereo(pcm):

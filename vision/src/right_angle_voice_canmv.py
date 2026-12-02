@@ -155,7 +155,7 @@ def drive(sensor, channel, gray, sender, voice, evidence, phone=None, joint=Fals
     if not joint:
         voice.play(READY_REPLY)
     pending_go = run_until = None
-    go_acknowledged = False
+    ready_path_at = None  # 联合版待机已播报的路径。长时间没有当前路径后，下一次重获才重播。
     phone_ms = 0
     print('[RIGHT ANGLE VOICE] ready v%d' % sender.wire_version)
     while True:
@@ -178,26 +178,30 @@ def drive(sensor, channel, gray, sender, voice, evidence, phone=None, joint=Fals
         apex_stop = joint and run_until is not None and not skip and result.get('apex_stop', False)
         packet = None if skip or apex_stop else sender.path(result, processing, age)
         sent = time.ticks_ms()
+        startable = packet is not None and packet[6] in (1, 9) and packet[7] >= 40
         if pending_go is not None:
-            remaining = (700 if joint else 200) - time.ticks_diff(sent, pending_go)
-            if packet is not None and packet[6] in (1, 9) and packet[7] >= 40 and remaining > 0:
-                if joint and not go_acknowledged:
-                    # 先确认有当前路径，再回应“我在”。播完后重新取图绑定START。
-                    voice.play(READY_REPLY)
-                    go_acknowledged = True
-                    pending_go = time.ticks_ms()
-                    continue
+            # Go只消费下一帧；失去当前证据时不保留发令，避免后来突然起步。
+            remaining = 200 - time.ticks_diff(sent, pending_go)
+            pending_go = None
+            if startable and remaining > 0:
                 evidence.go_at = sent  # 串口异常时finally仍可保存窗口起点。
                 sender.start(packet)
                 run_until = time.ticks_add(sent, JOINT_RUN_WINDOW_MS if joint else RUN_WINDOW_MS)
                 evidence.record(pixels, result, packet, started, sent, acquired, 0, phone_ms)
-                pending_go = None
                 continue
-            if not joint or remaining <= 0:
-                print('[RIGHT ANGLE VOICE] go_blocked', result['reason'])
-                pending_go = None
+            print('[RIGHT ANGLE VOICE] go_blocked', result['reason'])
             if not joint:
                 continue
+        if joint and run_until is None:
+            if startable:
+                if ready_path_at is None:
+                    # 启动前播一次“我在”，播完重新读图和麦克风。WAV阻塞只发生在待机。
+                    voice.play(READY_REPLY, arm_go_after=True)
+                    ready_path_at = time.ticks_ms()
+                    continue
+                ready_path_at = sent
+            elif ready_path_at is not None and time.ticks_diff(sent, ready_path_at) >= 200:
+                ready_path_at = None
         keyword = 0 if apex_stop else voice.poll()
         recognized = time.ticks_ms()
         if keyword == STOP or apex_stop:
@@ -215,14 +219,14 @@ def drive(sensor, channel, gray, sender, voice, evidence, phone=None, joint=Fals
                 run_until = None
                 if joint:
                     detector.reset()
+                    ready_path_at = None
                 if keyword == STOP or not joint:
                     voice.play(STOP if keyword == STOP else GO)
         elif keyword == STOP:
             voice.play(STOP)
-        elif keyword == GO and pending_go is None:
-            go_acknowledged = False
+        elif keyword == GO and (not joint or (ready_path_at is not None and startable)):
             pending_go = recognized
-        elif keyword in (1, 4):
+        elif keyword == 4 or (keyword == 1 and not joint):
             voice.play(keyword)
         if phone is not None:
             # 待机没有动力窗口，继续更新手机画面，避免场景复杂时65ms门一直挡住JPEG。
