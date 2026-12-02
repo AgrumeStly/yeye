@@ -9,9 +9,10 @@ from check_straight_voice import BUILD, CONTROL, ROOT
 from prepare_right_angle_bundle import build
 
 
-def simulate(frames, keywords, *, gap_at=0, preview=None, kws_ms=0):
-    source, info = build(voice=True)
-    assert info['wire_version'] == 9 and not info['automatic_motor_start']
+def simulate(frames, keywords, *, gap_at=0, preview=None, kws_ms=0, joint=False, frame_ms=50):
+    source, info = build(voice=True, joint=joint)
+    wire_version = 12 if joint else 9
+    assert info['wire_version'] == wire_version and not info['automatic_motor_start']
     ns = {'__name__': 'voice_check', 'print': lambda *args: None}
     exec(source, ns)
     index = clock = 0
@@ -21,7 +22,7 @@ def simulate(frames, keywords, *, gap_at=0, preview=None, kws_ms=0):
         nonlocal index, clock
         assert chn == 0
         index += 1
-        clock += 211 if index == gap_at else 50
+        clock += 211 if index == gap_at else frame_ms
         return SimpleNamespace(width=lambda: 320, height=lambda: 240, format=lambda: 7,
                                bytearray=lambda: frames[index - 1])
 
@@ -30,7 +31,7 @@ def simulate(frames, keywords, *, gap_at=0, preview=None, kws_ms=0):
             raise EOFError('simulation complete')
 
     def write(packet):
-        assert len(packet) == 20 and packet[2] == 9
+        assert len(packet) == 20 and packet[2] == wire_version
         assert ns['crc16'](packet[:18]) == int.from_bytes(packet[18:], 'little')
         trace.append((clock, packet))
         return len(packet)
@@ -41,16 +42,18 @@ def simulate(frames, keywords, *, gap_at=0, preview=None, kws_ms=0):
     ns.update(time=SimpleNamespace(ticks_ms=lambda: clock, ticks_diff=lambda a, b: a - b, ticks_add=lambda a, b: a + b),
               os=SimpleNamespace(exitpoint=exitpoint))
     ns['RunEvidence'].save = save
-    evidence = ns['RunEvidence']()
+    evidence = ns['RunEvidence'](wire_version)
     def poll():
         nonlocal clock
         clock += kws_ms
         return keywords.get(index, 0)
 
-    voice = SimpleNamespace(poll=poll, play=lambda label: trace.append((clock, label)))
+    voice = SimpleNamespace(poll=poll, play=lambda label: trace.append((clock, label)),
+                            acknowledge_go=lambda: trace.append((clock, 'go_reply')))
+    sender_type = ns['JointAngleVoiceSender' if joint else 'RightAngleVoiceSender']
     try:
         ns['drive'](SimpleNamespace(snapshot=snapshot), 0, 7,
-                    ns['RightAngleVoiceSender'](write, allow_drive=True), voice, evidence, preview)
+                    sender_type(write, allow_drive=True), voice, evidence, preview, joint)
     except EOFError:
         pass
     return trace, saves, evidence
@@ -58,6 +61,36 @@ def simulate(frames, keywords, *, gap_at=0, preview=None, kws_ms=0):
 
 def packets(trace):
     return [packet for _, packet in trace if isinstance(packet, bytes)]
+
+
+def verify_joint_sections(folder):
+    """用真实手推原图检查进度与命令顺序，60ms为回放时基，不能当成原采样或实车时序。"""
+    capture = folder / 'push_full_lap_0001'
+    frames = [cv2.imread(str(capture / f'data_{index:04}.jpg'), 0).tobytes() for index in range(72, 262)]
+    trace, saves, _ = simulate(frames, {3: 2}, joint=True, frame_ms=60)
+    outgoing = packets(trace)
+    commands = [packet for packet in outgoing if packet[3] == 2]
+    assert [cmd[16] for cmd in commands] == [1, 2, 2, 2]
+    start = outgoing.index(commands[0])
+    assert (180, 'go_reply') in trace
+    assert (outgoing[start - 1][6], outgoing[start - 1][7]) == (1, 80)
+    assert commands[0][8] == outgoing[start - 1][5]
+    assert len(saves) == 1 and saves[0][1] == 'apex_stop'
+    records = saves[0][3]
+    sections = ['start_straight', 'right_angle', 'connector', 'obtuse', 'apex_straight']
+    positions = [next(i for i, row in enumerate(records) if row[15] == section and row[2])
+                 for section in sections]
+    assert positions == sorted(positions)
+    assert any(row[15] == 'obtuse' and row[13] == 'current_front_forecast' for row in records)
+    assert any(row[15] == 'apex_straight' and row[12] == 80 for row in records)
+    assert records[-1][4] == 'apex_stop' and not records[-1][16]
+    # 同样的实黑远区提示在本趟两弯之前只限速，不能当作本段终点。
+    assert any(row[15] == 'start_straight' and row[12] == 75 for row in records)
+    # 记录这一手推轨迹上的无许可间隔，真实控制仍以200ms保护判断是否能继续。
+    gaps = [row[10] for row in records if row[10] is not None and row[4] != 'apex_stop']
+    stop_frame = 71 + saves[0][0] // 60
+    print(f'JointAngleVoice archived replay PASS; apex stop frame {stop_frame}; '
+          f'max previous-frame age at send/skip {max(gaps)} ms (simulated spacing)')
 
 
 def verify_prediction():
@@ -219,6 +252,7 @@ def main():
     verify_current_front()
     verify_phone()
     verify_preview_schedule(pair)
+    verify_joint_sections(folder)
     print('RightAngleVoice scheduling, real corner replay, confidence expiry, phone backpressure and production v9 parser PASS')
 
 

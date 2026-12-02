@@ -12,7 +12,7 @@
 #ifdef RIGHT_ANGLE_TARGET
 #include "corner_guide.h"
 /* 首弯快过弯候选：80RPM接近、满弯平均60RPM。
- * 联合弯从比赛起点驶入第一弯，保留40秒总上限，视觉确认第二个出口即发STOP。
+ * 联合弯从比赛起点连续驶过两弯，保留40秒总上限，视觉在顶部锐角前发STOP。
  * 限时只限制运动范围，每个20ms轮速目标仍取当前有证据的观测／预测路径。
  */
 #ifdef JOINT_ANGLE_VOICE_TARGET
@@ -693,6 +693,8 @@ void lap_motion_sample(uint32_t now, const encoder_sample_t *a, const encoder_sa
                     (g_lap.single != 0u ? 60.0f : LAP_MAX_CRUISE);
 #ifdef JOINT_ANGLE_VOICE_TARGET
         if (g_lap.history != 0u && corner_path_quality == CORNER_STRAIGHT_RAIL_QUALITY) cap = 62.0f;
+        /* 只有当前双边直道专用档允许105RPM。弯道和远区疑似折角保留原上限。 */
+        if (joint_straight_path == 0u && cap > 100.0f) cap = 100.0f;
 #endif
         if (cruise > cap) cruise = cap;
 #endif

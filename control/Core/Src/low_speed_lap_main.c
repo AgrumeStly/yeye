@@ -228,7 +228,7 @@ void UsageFault_Handler(void) { fatal_stop(); }
 /** @brief 先撤PWM，再初始化编码器／状态与启动监督；默认只读采集，不自启。 */
 int main(void) {
 #ifdef JOINT_ANGLE_VOICE_TARGET
-    g_speed_revision = 0x02120019u; /* 联合弯v12，丢弃积压或超时的候选路径。 */
+    g_speed_revision = 0x0212001Au; /* 联合两弯后接斜直道，当前双边直道105RPM。 */
 #elif defined(RIGHT_ANGLE_VOICE_TARGET)
     g_speed_revision = 0x02120015u; /* 语音首弯v9，支持当前前线连续估计。 */
 #elif defined(STRAIGHT_VOICE_TARGET)

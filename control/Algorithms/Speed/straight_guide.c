@@ -3,6 +3,12 @@
  * 固定初值为开发候选，必须用真实横向偏移／摆动／用时验证，不能声称最优。
  */
 #include "straight_guide.h"
+#ifdef JOINT_ANGLE_VOICE_TARGET
+#include "corner_guide.h"
+#define STRAIGHT_CRUISE_LIMIT CORNER_CRUISE_MAX_RPM
+#else
+#define STRAIGHT_CRUISE_LIMIT 100.0f
+#endif
 static float absolute(float x) { return x < 0.0f ? -x : x; }
 static float limit(float x, float lo, float hi) { return x < lo ? lo : (x > hi ? hi : x); }
 void straight_guide_reset(straight_guide_t *g) {
@@ -11,10 +17,10 @@ void straight_guide_reset(straight_guide_t *g) {
 }
 int straight_guide_update(straight_guide_t *g, float cruise, int16_t error,
                           uint32_t dt_ms, float *left, float *right) {
-    float dt, desired, step;
+    float dt, desired, step, speed;
     *left = *right = 0.0f;
-    if (!(cruise >= 40.0f && cruise <= 100.0f) || error < -1000 || error > 1000 ||
-        dt_ms == 0u || dt_ms > 60u || !(g->command_rpm >= 0.0f && g->command_rpm <= 100.0f) ||
+    if (!(cruise >= 40.0f && cruise <= STRAIGHT_CRUISE_LIMIT) || error < -1000 || error > 1000 ||
+        dt_ms == 0u || dt_ms > 60u || !(g->command_rpm >= 0.0f && g->command_rpm <= STRAIGHT_CRUISE_LIMIT) ||
         !(g->filtered_error >= -1.0f && g->filtered_error <= 1.0f) ||
         !(g->correction >= -0.12f && g->correction <= 0.12f)) {
         straight_guide_reset(g); return 0;
@@ -32,8 +38,13 @@ int straight_guide_update(straight_guide_t *g, float cruise, int16_t error,
     step = 0.6f * dt;
     g->correction += limit(desired - g->correction, -step, step);
     g->correction = limit(g->correction, -0.12f, 0.12f);
-    *left = g->command_rpm * (1.0f + g->correction);
-    *right = g->command_rpm * (1.0f - g->correction);
+    speed = g->command_rpm;
+#ifdef JOINT_ANGLE_VOICE_TARGET
+    /* 高速纠偏时同步缩放共同轮速，保留差速比例，任一轮目标不超过112RPM。 */
+    speed = limit(speed, 0.0f, 112.0f / (1.0f + absolute(g->correction)));
+#endif
+    *left = speed * (1.0f + g->correction);
+    *right = speed * (1.0f - g->correction);
     return 1;
 }
 

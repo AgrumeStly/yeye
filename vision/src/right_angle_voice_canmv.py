@@ -10,7 +10,7 @@ from voice_keywords import GO, STOP, READY_REPLY, VoiceKeywords, cleanup
 
 # STM32最多运行12000ms，从发送Go起再给150ms留出串口及本板调度余量。
 RUN_WINDOW_MS = 12150
-JOINT_RUN_WINDOW_MS = 40150  # 正常看见第二弯出口即结束；含STM32 40秒上限及150ms调度余量。
+JOINT_RUN_WINDOW_MS = 40150  # 正常在顶部锐角前结束；含STM32 40秒上限及150ms调度余量。
 FRAME_BYTES = 320 * 240
 RECORD_LIMIT = 768
 PHOTO_LIMIT = 8
@@ -76,6 +76,9 @@ class RunEvidence:
             before = () if previous is None else ((previous[0], previous[2], bytes(self.last_pixels)),)
             self.issue = before + ((started, seq if sent_packet else 256, bytes(pixels)),)
         if not sent_packet:
+            if result['reason'] == 'apex_stop':
+                self.photos[self.photo_count % PHOTO_LIMIT] = (started, 256, bytes(pixels))
+                self.photo_count += 1
             return  # 保留最近真实PATH的时间、序号和画面，无包帧不能刷新源年龄。
         if (self.last_photo_at is None or stage != previous[3] or
                 time.ticks_diff(started, self.last_photo_at) >= 1000):
@@ -164,11 +167,13 @@ def drive(sensor, channel, gray, sender, voice, evidence, phone=None, joint=Fals
         skip = (joint and run_until is not None and (result['reason'] == 'observation_missed' or
                 (result['valid'] and (processing > 100 or age >= 150))))
         # 跳过不确证或过期帧，不更新时间戳。语音Stop和本地记录完成逻辑照常处理。
-        packet = None if skip else sender.path(result, processing, age)
+        # 收车帧必须来自新鲜的斜直道双边观测。直接发STOP，不再发向锐角推进的PATH。
+        apex_stop = joint and run_until is not None and not skip and result.get('apex_stop', False)
+        packet = None if skip or apex_stop else sender.path(result, processing, age)
         sent = time.ticks_ms()
         if pending_go is not None:
             remaining = (700 if joint else 200) - time.ticks_diff(sent, pending_go)
-            if packet[6] in (1, 9) and packet[7] >= 40 and remaining > 0:
+            if packet is not None and packet[6] in (1, 9) and packet[7] >= 40 and remaining > 0:
                 evidence.go_at = sent  # 串口异常时finally仍可保存窗口起点。
                 sender.start(packet)
                 run_until = time.ticks_add(sent, JOINT_RUN_WINDOW_MS if joint else RUN_WINDOW_MS)
@@ -180,18 +185,19 @@ def drive(sensor, channel, gray, sender, voice, evidence, phone=None, joint=Fals
                 pending_go = None
             if not joint:
                 continue
-        keyword = voice.poll()
+        keyword = 0 if apex_stop else voice.poll()
         recognized = time.ticks_ms()
-        completed = joint and run_until is not None and packet is not None and packet[6] and result.get('joint_complete', False)
-        if keyword == STOP or completed:
+        if keyword == STOP or apex_stop:
             pending_go = None
             for _ in range(3):
                 sender.stop()
+        if apex_stop:
+            result['reason'] = 'apex_stop'
         if run_until is not None:
             if packet is not None or joint:
                 evidence.record(pixels, result, packet, started, sent, acquired, time.ticks_diff(recognized, sent), phone_ms)
-            if keyword == STOP or completed or time.ticks_diff(recognized, run_until) >= 0:
-                event = 'stop_sent' if keyword == STOP else 'joint_complete' if completed else 'go_window_elapsed'
+            if keyword == STOP or apex_stop or time.ticks_diff(recognized, run_until) >= 0:
+                event = 'stop_sent' if keyword == STOP else 'apex_stop' if apex_stop else 'go_window_elapsed'
                 evidence.finish(event, recognized)
                 run_until = None
                 if joint:

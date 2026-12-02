@@ -7,7 +7,8 @@
 #define YEYE_CORNER_GUIDE_H
 #include <stdint.h>
 #ifdef JOINT_ANGLE_VOICE_TARGET
-#define CORNER_CRUISE_MAX_RPM 100.0f
+/* 斜坡状态与直道共用，切回弯道时必须能从105RPM连续减速。 */
+#define CORNER_CRUISE_MAX_RPM 105.0f
 #else
 #define CORNER_CRUISE_MAX_RPM 80.0f
 #endif

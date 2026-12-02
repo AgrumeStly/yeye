@@ -17,7 +17,7 @@ int corner_guide_update(corner_guide_t *g, float cruise, int16_t steering,
     }
     dt = (float)dt_ms / 1000.0f; risk = (float)bend / 1000.0f;
     /* v5弯道走可前进的大半径圆弧，满弯平均60RPM，低巡航时不额外提速。
-     * 旧首弯最高80RPM；联合弯用100RPM加快清晰直道，满弯和外轮上限仍保持。
+     * 旧首弯最高80RPM；联合弯按应用层选择巡航，满弯速度和外轮上限仍保持。
      */
     speed = cruise + ((cruise < 60.0f ? cruise : 60.0f) - cruise) * risk;
     if (g->command_rpm == 0.0f) g->command_rpm = 40.0f;

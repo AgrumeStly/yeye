@@ -24,7 +24,7 @@ def build(allow_drive=False, *, voice=False, joint=False):
              '# RightAngle v5 current L corner + racing arc; KEY start only.\n']
     manifest = {}
     if joint:
-        parts[0] = '# 直角＋钝角联合弯 v12，等待本地 Go。\n'
+        parts[0] = '# 联合弯锐角前收车版，UART v12，等待本地 Go。\n'
         asset = root / 'vision/assets/go_received.wav'
         with wave.open(str(asset), 'rb') as reply:
             pcm = reply.readframes(reply.getnframes())
@@ -67,6 +67,7 @@ def build(allow_drive=False, *, voice=False, joint=False):
         manifest['voice_motor_start'] = True
     if joint:
         manifest['phone_preview'] = False
+        manifest['stm32_revision'] = '0x0212001A'
     return source, manifest
 
 

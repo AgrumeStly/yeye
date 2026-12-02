@@ -153,8 +153,9 @@ class RightAngleRoute:
                             self.obtuse_templates.append(t)
         self.reset()
 
-    def reset(self):
-        """失线后不保存有效许可；重获必须重新满足3帧／80ms门槛。"""
+    def reset(self, keep_apex=False):
+        """清除观测许可。运行中帧间断只保留已确认的斜直道阶段和关联几何。"""
+        exit_reference = self.second_exit if keep_apex and self.apex_straight else None
         self.previous = None
         self.last_at = None
         self.stable = 0
@@ -173,12 +174,11 @@ class RightAngleRoute:
         self.front_model = self.front_at = None
         self.racing_key = None
         self.racing = None
-        self.first_corner = False
+        self.first_corner = exit_reference is not None
         self.first_exit = None
-        self.second_corner = False
-        self.second_exit = None
-        self.second_exit_at = None
-        self.preview_at = None
+        self.second_corner = exit_reference is not None
+        self.second_exit = exit_reference
+        self.apex_straight = exit_reference is not None
         if self.straight is not None:
             self.straight.reset()
 
@@ -195,7 +195,11 @@ class RightAngleRoute:
         return sum(_hypot(a[2][i][0]-b[2][i][0], a[2][i][1]-b[2][i][1])
                    for i in (0, 2, 4))/3
 
-    def _use_straight(self, result, reference, now):
+    def _matches_second_exit(self, reference):
+        return (self.second_exit is not None and
+                _same_rail(self.second_exit, self.second_exit[4][3], reference))
+
+    def _use_straight(self, result, reference, now, *, preview_blocked=False):
         """采用旧直道解，更新实际走廊，供下一帧只见一侧时重新估计。"""
         near, slope = result['near_error'], result['heading_proxy']
         offset = self.outset / math.cos(reference[4][2])
@@ -205,11 +209,26 @@ class RightAngleRoute:
         self.stable, self.stable_at = self.straight.stable, self.straight.stable_at
         self.forecast_route, self.forecast_command = route, (steering, 0)
         self.forecast_anchor_at = self.visible_edge_at = now
-        if self.first_exit is not None:
+        if self.second_corner:
+            self.apex_straight = True
+            self.second_exit = reference
+        elif self.first_exit is not None:
             self.first_exit = reference
-        result.update(source='straight_pair', stage='straight', steering=steering, route=route,
-                      road_section='connector' if self.first_exit else 'start_straight',
+        source = 'straight_pair'
+        if preview_blocked and not self.apex_straight:
+            # 远区有疑似折角但尚未匹配两臂。保留直道观测，使用普通双边档，
+            # 转向按该档的前视点标度，避免STM32进入105RPM的直道专用档。
+            x, z = route[3]
+            steering = round(math.atan2(x, z) / math.radians(55) * 1000)
+            self.forecast_command = steering, 0
+            source = 'current_pair'
+            result['confidence'] = 75
+        result.update(source=source, stage='straight', steering=steering, route=route,
+                      road_section='apex_straight' if self.apex_straight else
+                      'connector' if self.first_exit else 'start_straight',
                       geometry_calibrated=False, parameters=reference[4], vision_mode='near_mid')
+        if self.apex_straight and preview_blocked:
+            result['apex_stop'] = True
         return result
 
     def update(self, pixels, now):
@@ -226,13 +245,20 @@ class RightAngleRoute:
         if len(pixels) != 76800 or not isinstance(now, int) or now < 0:
             self.reset(); out['reason'] = 'input'; return out
         if self.last_at is not None and not 0 < now-self.last_at <= 150:
-            self.reset()
+            self.reset(keep_apex=True)
         self.last_at = now
         clock = self.clock
         begun = clock() if clock else 0
         threshold = _threshold(pixels)
         straight = reference = None
-        if self.joint and (not self.first_corner or self.first_exit is not None) and not self.second_corner:
+        exit_turn = OBTUSE_TURN if self.second_corner else math.pi / 2
+        # 弧线切点是规划量。车头已接近已跟踪弯的出口方向时，允许当前近中区
+        # 三帧双边直接证明出口，避免旧弧仍在相机投影中而把下一弯错当成同一个弯。
+        candidate_exit = (self.joint and self.first_corner and self.previous is not None and
+                          self.previous[4][3] == exit_turn and
+                          abs(self.previous[4][2] + exit_turn) <= math.radians(24))
+        if self.joint and (not self.first_corner or self.first_exit is not None or self.second_exit is not None
+                           or candidate_exit):
             # 双边直道只扫旧算法实际使用的近／中区行，无需每帧做连通域或展开全部弯道模板。
             bands = sample_black_rows(pixels, threshold, STRAIGHT_CONTROL_ROWS)
             straight = self.straight.update_anchors(_pair_anchors(bands), now, threshold)
@@ -241,12 +267,20 @@ class RightAngleRoute:
                 yaw = math.atan(slope)
                 offset = (straight['near_error'] - 30*slope) * math.cos(yaw)
                 reference = _corner_template(offset, 50, yaw, 0)
-                if reference is not None:
-                    preview_due = self.preview_at is None or now-self.preview_at >= 70
-                    if preview_due:
-                        self.preview_at = now
-                    if not preview_due or not turn_ahead(pixels, threshold, reference):
-                        return self._use_straight(straight, reference, now)
+                if reference is not None and candidate_exit and _same_rail(self.previous, exit_turn, reference):
+                    if self.second_corner:
+                        self.second_exit = reference
+                    elif self.first_exit is None:
+                        self.first_exit = reference
+                if self.second_corner:
+                    if reference is not None and self._matches_second_exit(reference):
+                        return self._use_straight(straight, reference, now,
+                                                  preview_blocked=turn_ahead(pixels, threshold, reference))
+                    reference = None
+                elif self.first_corner and self.first_exit is None:
+                    reference = None
+                elif reference is not None and not turn_ahead(pixels, threshold, reference):
+                    return self._use_straight(straight, reference, now)
         black, occupied, labels = corner_grid(pixels, threshold)
         grid_done = clock() if clock else 0
         anchors = _pair_anchors(black)
@@ -263,14 +297,15 @@ class RightAngleRoute:
                     self.curve(match[4])['entry_distance'] <= 38):
                 quick = match
             else:
-                return self._use_straight(straight, reference, now)
+                return self._use_straight(straight, reference, now, preview_blocked=True)
         if quick is None and self.joint and self.first_exit is not None and not self.second_corner and tried_angle is None:
             # 出直角弯后，只有接在当前出弯车道上的两条实测外臂才能切换弯型。
             match = fitted_outer_l(black, occupied, _corner_template, OBTUSE_TURN)
             if (match is not None and _same_rail(self.first_exit, self.first_exit[4][3], match)
                     and (not anchors or _current_anchor_distance(match, anchors) <= 10)):
                 quick = match
-        if quick is None and self.predictive and tracking and not anchors and active_angle > 0:
+        if (quick is None and self.predictive and tracking and active_angle > 0 and
+                (not anchors or (self.joint and len(anchors) < 8))):
             # 已跟踪的折角先用当前外边直接拟合，节省整组邻居/精化生成。
             # 左臂渐出画后，只关联上帧已确认的前线方向和距离。
             match = fitted_outer_l(black, occupied, _corner_template, active_angle)
@@ -279,6 +314,8 @@ class RightAngleRoute:
             elif _still_has_l(self.previous, black, occupied):
                 quick = self.previous
             elif self.front_at is not None and now-self.front_at < PREDICTION_GAP_MS:
+                # 联合钝角的少量双边行不足以稳定拟合直道。仍可用当前前线和
+                # 白走廊逐帧续行，短期限、实黑格与白区门槛照常生效。
                 match = fitted_front_edge(black, self.front_model, _corner_template)
                 if match is not None:
                     front_route = _along_exit_edge(match[0], self.outset) or self.curve(match[0][4])['route']
@@ -287,6 +324,8 @@ class RightAngleRoute:
 
         def evaluate(t):
             angle = t[4][3]
+            if self.apex_straight and (angle != 0 or not self._matches_second_exit(t)):
+                return None
             if self.joint and angle > 0:
                 if angle > 1 and (self.second_corner or (self.first_exit is not None and active_angle <= 1)):
                     return None
@@ -346,7 +385,9 @@ class RightAngleRoute:
             return score, dual, (2 if corner else (1 if associated else 0)), counts
 
         templates = self.templates
-        if self.joint and self.first_exit is not None:
+        if self.apex_straight:
+            templates = self.straight_templates
+        elif self.joint and self.first_exit is not None:
             if self.second_corner:
                 templates = self.straight_templates + self.obtuse_templates
             else:
@@ -417,8 +458,8 @@ class RightAngleRoute:
         if self.predictive and not best_dual and not fitted:
             # 右边出画时，直接用当前左纵／前横交点补充离散库。当前两臂拟合
             # 成功便跳过整库重扫与27点精化，给测到过峰值的K230留出时间。
-            match = fitted_outer_l(black, occupied, _corner_template,
-                                   OBTUSE_TURN if self.first_exit is not None else math.pi / 2)
+            match = None if self.apex_straight else fitted_outer_l(
+                black, occupied, _corner_template, OBTUSE_TURN if self.first_exit is not None else math.pi / 2)
             if (match is not None and (not anchors or _current_anchor_distance(match, anchors) <= 10)
                     and (not tracking or self.distance(match, self.previous) <= 24 or
                          (straight_entry and _same_rail(self.previous, 0, match)))
@@ -613,10 +654,11 @@ class RightAngleRoute:
             if not forecast:
                 valid = clear_predicted_corridor(pixels, black, threshold, route, minimum=0)
             if valid:
-                self._advance_joint(best, best_dual, best_corner, forecast, now)
-                if self.second_exit_at is not None and now - self.second_exit_at >= 450:
-                    out['joint_complete'] = True
-                out['road_section'] = ('obtuse_exit' if self.second_exit_at is not None else 'obtuse'
+                self._advance_joint(best, best_dual, best_corner, forecast)
+                if self.apex_straight and angle == 0 and best_dual and not forecast:
+                    out['apex_stop'] = turn_ahead(pixels, threshold, best)
+                out['road_section'] = ('apex_straight' if self.apex_straight else
+                                       'obtuse_exit' if self.second_exit is not None else 'obtuse'
                                        if self.second_corner else 'connector' if self.first_exit is not None
                                        else 'right_angle' if angle else 'start_straight')
         if self.predictive and valid:
@@ -656,8 +698,12 @@ class RightAngleRoute:
                    reason=reason)
         return out
 
-    def _advance_joint(self, best, dual, corner, forecast, now):
-        """依据现在看到的弧尾或出弯双边推进弯序，毫秒仅用于确认钝角出口。"""
+    def _advance_joint(self, best, dual, corner, forecast):
+        """用当前弯臂与出弯双边推进弯序。斜直道确认后不再搜索前两个弯。"""
+        if self.apex_straight:
+            if dual and not forecast:
+                self.second_exit = best
+            return
         _, _, yaw, angle = best[4]
         observed = dual or corner == 2 or forecast == 3
         near_exit = (angle > 0 and abs(yaw + angle) <= math.radians(16) and
@@ -686,15 +732,6 @@ class RightAngleRoute:
             self.second_exit = best
         elif connected_exit and last_bend[4][3] == OBTUSE_TURN:
             self.second_exit = best
-        # 有出弯双边，或实测外边且车头已越过切点，才开始连续观察出口；
-        # 单条无新证据的历史路线不能让本段正常结束。
-        exit_now = (self.second_exit is not None and
-                    ((angle == 0 and dual and _same_rail(self.second_exit, self.second_exit[4][3], best)) or
-                     (angle == OBTUSE_TURN and near_exit and observed and self.racing['exit_s'] >= 12)))
-        if exit_now:
-            if angle == 0:
-                self.second_exit = best
-            if self.second_exit_at is None:
-                self.second_exit_at = now
-        else:
-            self.second_exit_at = None
+        if angle == 0 and dual and not forecast and self._matches_second_exit(best):
+            self.apex_straight = True
+            self.second_exit = best

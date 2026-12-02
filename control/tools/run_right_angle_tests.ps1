@@ -1,11 +1,12 @@
-param([string]$Compiler = 'gcc', [switch]$Voice)
+param([string]$Compiler = 'gcc', [switch]$Voice, [switch]$Joint)
 $ErrorActionPreference = 'Stop'
 $controlRoot = Split-Path $PSScriptRoot -Parent
-$name = if ($Voice) { 'right_angle_voice' } else { 'right_angle' }
+$name = if ($Joint) { 'joint_angle_voice' } elseif ($Voice) { 'right_angle_voice' } else { 'right_angle' }
 $output = Join-Path $controlRoot "build/test_$name.exe"
 New-Item -ItemType Directory -Force -Path (Split-Path $output -Parent) | Out-Null
 $arguments = @('-std=c99','-Wall','-Wextra','-Wconversion','-Werror','-pedantic','-DRIGHT_ANGLE_TARGET=1')
-if ($Voice) { $arguments += '-DRIGHT_ANGLE_VOICE_TARGET=1' }
+if ($Voice -or $Joint) { $arguments += '-DRIGHT_ANGLE_VOICE_TARGET=1' }
+if ($Joint) { $arguments += '-DJOINT_ANGLE_VOICE_TARGET=1' }
 foreach ($include in @('App/Motion','Algorithms/Speed','Algorithms/Encoder','Drivers_Custom/Communication')) {
     $arguments += @('-I',(Join-Path $controlRoot $include))
 }

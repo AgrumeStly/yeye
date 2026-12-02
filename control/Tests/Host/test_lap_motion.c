@@ -35,7 +35,9 @@ static void packet(uint8_t *p) {
 #ifdef STRAIGHT_VOICE_TARGET
     p[2]=6;
 #endif
-#ifdef RIGHT_ANGLE_VOICE_TARGET
+#if defined(JOINT_ANGLE_VOICE_TARGET)
+    p[2]=12;
+#elif defined(RIGHT_ANGLE_VOICE_TARGET)
     p[2]=9;
 #elif defined(RIGHT_ANGLE_TARGET)
     p[2]=5; /* 首弯v5：当前L形预测，保留其它旧目标原封包。 */
