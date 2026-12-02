@@ -32,7 +32,8 @@ class RightAngleVoiceSender(RightAngleSender):
 class JointAngleVoiceSender(RightAngleVoiceSender):
     """联合弯配对沿用20字节帧，80／56标记旧直道双边／当前直道单边。"""
     wire_version = 12
-    flags_by_source = dict(RightAngleVoiceSender.flags_by_source, current_straight_rail=5, straight_pair=1)
+    flags_by_source = dict(RightAngleVoiceSender.flags_by_source, current_straight_rail=5,
+                           straight_pair=1, straight_approach=1)
 
 
 class RunEvidence:
@@ -70,9 +71,13 @@ class RunEvidence:
         if self.wire_version >= 12:
             row += (sent_packet, result.get('vision_mode'), result.get('support'), result.get('searched_candidates'),
                     result.get('arc_entry_distance'), result.get('geometry_failures'))
+            row += (result.get('measured_edges'), result.get('entry_decision'), result.get('racing_radius'))
         self.records[self.count % RECORD_LIMIT] = row
         self.count += 1
-        if not self.issue and ((sent_packet and not flags) or (age_at_next is not None and age_at_next >= 200)):
+        rail_to_corridor = (self.wire_version == 12 and self.count >= 2 and quality == 45
+                           and self.records[(self.count-2) % RECORD_LIMIT][12] == 56)
+        if not self.issue and (rail_to_corridor or (sent_packet and not flags)
+                               or (age_at_next is not None and age_at_next >= 200)):
             before = () if previous is None else ((previous[0], previous[2], bytes(self.last_pixels)),)
             self.issue = before + ((started, seq if sent_packet else 256, bytes(pixels)),)
         if not sent_packet:
@@ -116,7 +121,7 @@ class RunEvidence:
             columns += ('road_section',)
         if self.wire_version >= 12:
             columns += ('transmitted', 'vision_mode', 'support', 'searched_candidates', 'arc_entry_distance',
-                        'straight_geometry_failures')
+                        'straight_geometry_failures', 'measured_edges', 'entry_decision', 'racing_radius')
         with open(prefix + '.jsonl', 'w') as log:
             log.write(json.dumps(dict(event=event, script_error=error, time_ms=at, go_sent_ms=self.go_at, wire_version=self.wire_version,
                 dropped_records=max(0, self.count - RECORD_LIMIT),
@@ -137,14 +142,14 @@ class RunEvidence:
         self.reset()
 
 
-def drive(sensor, channel, gray, sender, voice, evidence, phone=None, joint=False):
+def drive(sensor, channel, gray, sender, voice, evidence, phone=None, joint=False, *, front_to_axle_cm=None):
     """一轮先采并发送PATH，再读一次短等待音频。Go发令始终绑定新鲜PATH序号。
 
     单L及出口弱关联按当前图像续行。联合版模型暂未匹配、且无明确压线证据时等下一帧，
     STM32仍以最后发出的源图年龄监督。明确阻断的无效帧立即发出。
     车上没有执行回执，窗口表示已发Go。窗口内不打印、不播放WAV、不写存储。
     """
-    detector = RightAngleRoute(predictive=True, joint=joint)
+    detector = RightAngleRoute(predictive=True, joint=joint, front_to_axle_cm=front_to_axle_cm)
     origin = time.ticks_ms()
     detector.clock = lambda: time.ticks_diff(time.ticks_ms(), origin)
     voice.play(READY_REPLY)
@@ -230,7 +235,7 @@ def drive(sensor, channel, gray, sender, voice, evidence, phone=None, joint=Fals
             phone_ms = 0
 
 
-def main(joint=False, go_pcm=None):
+def main(joint=False, go_pcm=None, *, front_to_axle_cm=None):
     """初始化既有GC2093、UART2和语音资源。上电等待本地Go，退出先撤驱动。"""
     from machine import FPIOA, UART
     from media.sensor import Sensor, CAM_CHN_ID_0
@@ -260,7 +265,8 @@ def main(joint=False, go_pcm=None):
         voice = VoiceKeywords(mapping, go_pcm)
         evidence = RunEvidence(sender.wire_version)
         sensor.run()
-        drive(sensor, CAM_CHN_ID_0, image.GRAYSCALE, sender, voice, evidence, phone, joint)
+        drive(sensor, CAM_CHN_ID_0, image.GRAYSCALE, sender, voice, evidence, phone, joint,
+              front_to_axle_cm=front_to_axle_cm)
     except BaseException as exc:
         error = repr(exc)
         raise

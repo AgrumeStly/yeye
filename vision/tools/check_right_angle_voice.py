@@ -81,16 +81,56 @@ def verify_joint_sections(folder):
     positions = [next(i for i, row in enumerate(records) if row[15] == section and row[2])
                  for section in sections]
     assert positions == sorted(positions)
+    assert any(row[15] == 'right_angle' and row[13] == 'current_front_forecast' for row in records)
     assert any(row[15] == 'obtuse' and row[13] == 'current_front_forecast' for row in records)
     assert any(row[15] == 'apex_straight' and row[12] == 80 for row in records)
     assert records[-1][4] == 'apex_stop' and not records[-1][16]
     # 同样的实黑远区提示在本趟两弯之前只限速，不能当作本段终点。
-    assert any(row[15] == 'start_straight' and row[12] == 75 for row in records)
+    assert any(row[15] == 'start_straight' and row[12] == 81 for row in records)
+    assert all(abs(row[5]) <= 120 for row in records
+               if row[15] == 'start_straight' and row[13] == 'current_straight_rail')
+    assert all(row[5] >= 0 for row in records if row[15] == 'right_angle' and row[3] == 'approach')
     # 记录这一手推轨迹上的无许可间隔，真实控制仍以200ms保护判断是否能继续。
     gaps = [row[10] for row in records if row[10] is not None and row[4] != 'apex_stop']
+    assert max(gaps) < 200, max(gaps)
     stop_frame = 71 + saves[0][0] // 60
     print(f'JointAngleVoice archived replay PASS; apex stop frame {stop_frame}; '
           f'max previous-frame age at send/skip {max(gaps)} ms (simulated spacing)')
+
+    # 同一当前双边在有无预瞄提示时，目标线与转向量相同，仅来源和速度档不同。
+    ns = {'__name__': 'joint_approach_check'}
+    exec(build(joint=True)[0], ns)
+    detector = ns['RightAngleRoute'](predictive=True, joint=True)
+    view = ns['_corner_template'](4, 50, 0, 0)
+    fit = dict(near_error=4, heading_proxy=0, confidence=80)
+    free = detector._use_straight(dict(fit), view, 0)
+    caution = detector._use_straight(dict(fit), view, 60, preview_blocked=True)
+    assert free['steering'] == caution['steering'] and free['route'] == caution['route']
+    assert free['route'][2] == (4.0, 30)
+    assert (free['source'], caution['source'], caution['confidence']) == ('straight_pair', 'straight_approach', 81)
+    assert all(ns['centered_first_radius'](axle) == 30 for axle in (None, 0, 9.75, 19.5))
+
+    # 5cm圆块，5.5cm间距为模拟条件。场地实际间隙仍须实车确认。
+    x, y = np.meshgrid(np.arange(320), np.arange(240))
+    ground_x = (x-159.5)*48/(y+38.11111111111108)
+    ground_z = (7802.22222222222-15.555555555555546*y)/(y+38.11111111111108)
+    spacing = 5.5
+    detector.reset()
+    observations = []
+    for index, distance in enumerate((140, 140, 140, 100, 90, 80, 70, 60, 50, 40, 30, 25, 20, 15, 10, 5)):
+        dark = np.zeros(ground_x.shape, dtype=bool)
+        for side in (-25, 25):
+            corner = distance-side
+            nearest_z = np.minimum(np.rint(ground_z/spacing)*spacing, corner)
+            nearest_x = np.maximum(np.rint(ground_x/spacing)*spacing, side)
+            dark |= ((ground_x-side)**2+(ground_z-nearest_z)**2 <= 2.5**2) & (ground_z <= corner)
+            dark |= ((ground_x-nearest_x)**2+(ground_z-corner)**2 <= 2.5**2) & (ground_x >= side)
+        pixels = np.where(dark, 40, 160).astype(np.uint8).tobytes()
+        observations.append(detector.update(pixels, index*60))
+    assert any(result['valid'] and result['source'] == 'straight_pair' for result in observations)
+    assert all(result['steering'] >= 0 for result in observations
+               if result.get('road_section') == 'right_angle' and result['stage'] == 'approach')
+    assert not detector.update(b'\xff'*76800, len(observations)*60)['valid']
 
 
 def verify_prediction():

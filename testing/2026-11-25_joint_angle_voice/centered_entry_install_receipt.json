@@ -1,0 +1,30 @@
+{
+  "utc": "2026-12-02T12:56:26.586707+00:00",
+  "port": "COM10",
+  "remote": "/sdcard/main.py",
+  "wire_version": 12,
+  "stm32_pair": "0x0212001B",
+  "source_sha256": "f92cde374239a2ad4ea3b802a180427c59db162d54bb6f9906ac490167139e4b",
+  "bytes": 173125,
+  "raw_evidence_local": "vision/build/joint_angle_voice_centered_release/install_20261202T125626586707Z",
+  "run_script_requested": false,
+  "stm32_downloaded": false,
+  "exact_readback": true,
+  "main_py_written": true,
+  "already_installed": false,
+  "site_state_basis": "operator confirmed motor power disconnected after run",
+  "board": "CanMV K230D Lushanpi Lite - 128M",
+  "firmware": "K230D-v1.8-0-gc2d1f5cc994c206d0032aaf6aaf09332f3dc3c4c",
+  "backup_bytes": 164285,
+  "backup_sha256": "7952dff7705910136ee340c14ef5f198bd1995bd9f785cc3d929c3139aa6fd7f",
+  "voice_resources_bytes": {
+    "/sdcard/examples/kmodel/multi_kws.kmodel": 374640,
+    "/sdcard/examples/utils/wozai.wav": 17678,
+    "/sdcard/examples/utils/go_new.wav": 77612,
+    "/sdcard/examples/utils/stop_new.wav": 71468,
+    "/sdcard/examples/utils/wow_new.wav": 104492
+  },
+  "readback_sha256": "f92cde374239a2ad4ea3b802a180427c59db162d54bb6f9906ac490167139e4b",
+  "script_running_after_write": false,
+  "disconnected": true
+}

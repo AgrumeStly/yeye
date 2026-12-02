@@ -6,8 +6,10 @@ import wave
 from pathlib import Path
 
 
-def build(allow_drive=False, *, voice=False, joint=False):
+def build(allow_drive=False, *, voice=False, joint=False, front_to_axle_cm=None):
     root = Path(__file__).resolve().parents[2]
+    if front_to_axle_cm is not None and (not joint or not 0 <= front_to_axle_cm <= 19.5):
+        raise ValueError('joint front-to-axle measurement must be within the 19.5cm body')
     voice = voice or joint
     names = ('vision_protocol.py', 'lite_lap_route.py', 'lap_protocol.py', 'right_angle_racing.py', 'right_angle_grid.py',
              'right_angle_route.py', 'right_angle_protocol.py')
@@ -24,7 +26,7 @@ def build(allow_drive=False, *, voice=False, joint=False):
              '# RightAngle v5 current L corner + racing arc; KEY start only.\n']
     manifest = {}
     if joint:
-        parts[0] = '# 联合弯锐角前收车版，UART v12，等待本地 Go。\n'
+        parts[0] = '# 联合弯居中入弯版，UART v12，等待本地 Go。\n'
         asset = root / 'vision/assets/go_received.wav'
         with wave.open(str(asset), 'rb') as reply:
             pcm = reply.readframes(reply.getnframes())
@@ -56,7 +58,8 @@ def build(allow_drive=False, *, voice=False, joint=False):
             source = source.replace('DURATION_MS = 600000', 'DURATION_MS = 0')
         if name == 'right_angle_voice_canmv.py' and joint:
             source = source.replace("if __name__ == '__main__':\n    main()",
-                                    "if __name__ == '__main__':\n    main(joint=True, go_pcm=GO_RECEIVED_PCM)")
+                                    "if __name__ == '__main__':\n"
+                                    f"    main(joint=True, go_pcm=GO_RECEIVED_PCM, front_to_axle_cm={front_to_axle_cm!r})")
         parts.append('\n# BEGIN '+name+'\n'+source+'\n')
     source = ''.join(parts)
     compile(source, 'right_angle_bundle', 'exec')
@@ -67,7 +70,8 @@ def build(allow_drive=False, *, voice=False, joint=False):
         manifest['voice_motor_start'] = True
     if joint:
         manifest['phone_preview'] = False
-        manifest['stm32_revision'] = '0x0212001A'
+        manifest['stm32_revision'] = '0x0212001B'
+        manifest['front_to_axle_cm'] = front_to_axle_cm
     return source, manifest
 
 
@@ -77,12 +81,13 @@ def main():
     targets = parser.add_mutually_exclusive_group()
     targets.add_argument('--voice', action='store_true', help='生成语音首弯 v9 的车载 main.py')
     targets.add_argument('--joint', action='store_true', help='生成直角和钝角联合弯的车载 main.py')
+    parser.add_argument('--front-to-axle-cm', type=float, help='联合版车头地面参考到驱动轮轴中心的实测距离')
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
     outputs = ((True, 'main.py'),) if args.voice or args.joint else (
         (False, 'right_angle_preview.py'), (True, 'right_angle_drive.py'))
     for drive, name in outputs:
-        source, manifest = build(drive, voice=args.voice, joint=args.joint)
+        source, manifest = build(drive, voice=args.voice, joint=args.joint, front_to_axle_cm=args.front_to_axle_cm)
         # Windows文本模式会把LF改为CRLF；按UTF-8字节写入以保持manifest哈希一致。
         (args.output/name).write_bytes(source.encode('utf-8'))
         (args.output/(name+'.manifest.json')).write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding='utf-8')

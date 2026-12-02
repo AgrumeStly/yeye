@@ -31,6 +31,13 @@ int main(void) {
     go();
     ticks(1000, 0);
     CHECK(g_lap.left_target == 105.0f && g_lap.right_target == 105.0f);
+    path_quality = 81;
+    ticks(400, 0);
+    CHECK(g_lap.state == LAP_RUNNING && average_target() == 80.0f);
+    CHECK(g_lap.left_target == g_lap.right_target);
+    path_quality = 80;
+    ticks(400, 0);
+    CHECK(average_target() == 105.0f);
     steer = 1000;
     ticks(850, 0);
     CHECK(g_lap.left_target <= 112.01f && g_lap.right_target > 87.0f);

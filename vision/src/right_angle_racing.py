@@ -11,13 +11,53 @@ RACING_OUTSET = 5.0
 RACING_TRACK = 14.0  # 名义控制轮距代理量；未归档实测，不当作硬件尺寸事实。
 JOINT_OUTSET = 2.0  # 两弯共用的外偏；首弯 v9 为 5，视频出弯已偏近外侧黑边。
 JOINT_CLEARANCE = 21.0  # 名义线路到边界的最小代理距离，给车身半对角和跟踪误差留量。
+FIRST_BODY_LENGTH_CM = 19.5
+FIRST_BODY_WIDTH_CM = 19.5
+FIRST_MARGIN_CM = 2.0
+
+
+def centered_first_radius(front_to_axle_cm):
+    """检验50cm净宽直角模型内的车身扫掠，每1°取样（最大弧长步长约0.53cm）。
+
+    局部x右、z前，右内角在(25,-25)。轴位未量时对整个车长范围取保守包络，
+    两端各按一个整车长计算。返回通过模型的首个半径，实际轮迹仍需实车核对。
+    """
+    half_width = FIRST_BODY_WIDTH_CM / 2 + FIRST_MARGIN_CM
+    front = (FIRST_BODY_LENGTH_CM if front_to_axle_cm is None else front_to_axle_cm) + FIRST_MARGIN_CM
+    rear = (FIRST_BODY_LENGTH_CM if front_to_axle_cm is None else FIRST_BODY_LENGTH_CM - front_to_axle_cm) + FIRST_MARGIN_CM
+    body = ((-half_width, -rear), (half_width, -rear), (half_width, front), (-half_width, front))
+    for radius in (30.0, 25.0, 20.0, 15.0):
+        fits = True
+        for degree in range(91):
+            theta = math.radians(degree)
+            sine, cosine = math.sin(theta), math.cos(theta)
+            center_x, center_z = radius*(1-cosine), radius*(sine-1)
+            corners = [(center_x+x*cosine+z*sine, center_z-x*sine+z*cosine) for x, z in body]
+            # 外侧L由两条半平面约束。内侧还需检查车身边跨过内角的情形。
+            if any(x <= -25 or z >= 25 or (x >= 25 and z <= -25) for x, z in corners):
+                fits = False
+                break
+            inner_dx, inner_dz = 25-center_x, -25-center_z
+            inner_x, inner_z = inner_dx*cosine-inner_dz*sine, inner_dx*sine+inner_dz*cosine
+            if abs(inner_x) <= half_width and -rear <= inner_z <= front:
+                fits = False
+                break
+            for (x, z), (next_x, next_z) in zip(corners, corners[1:] + corners[:1]):
+                if (x < 25 < next_x or next_x < 25 < x) and z+(25-x)*(next_z-z)/(next_x-x) <= -25:
+                    fits = False
+                    break
+            if not fits:
+                break
+        if fits:
+            return radius
+    return None
 
 
 def joint_racing_route(parameters):
     """连接任意正角度右弯的同偏置入口／出口。参数和输出距离均为地面投影代理量。
 
     以模型车道宽50计算余量：外侧由共同偏置约束，最靠近内角处在圆弧中点。
-    根据该处到内侧折点的距离限制半径；用同一个偏置衔接首弯出口和次弯入口。
+    根据该处到内侧折点的距离限制半径；偏置用于联络道接续钝角。
     返回车头投影最近点、弧后的有符号纵向进度和前视路线，供控速、续行和退出使用。
     """
     cx, cz, yaw, angle = parameters
@@ -78,7 +118,8 @@ def _racing_point(distance, radius, outset):
     return radius-outset+distance-arc_length, outset
 
 
-def racing_route(parameters, include_nominal=True):
+def racing_route(parameters, include_nominal=True, *, radius=RACING_RADIUS,
+                 offset=RACING_OUTSET, axle_offset=0.0):
     """返回当前模型的推荐线、差速请求及圆弧曲率，右正。
 
     parameters=(cx,cz,yaw,angle)来自当前观测模板；先外侧准备，再用圆弧
@@ -93,11 +134,10 @@ def racing_route(parameters, include_nominal=True):
     if abs(angle-math.pi/2) > 0.01:
         return None
     u=(math.sin(yaw),math.cos(yaw)); n=(u[1],-u[0])
-    radius=RACING_RADIUS; offset=RACING_OUTSET
     # 车辆原点在入弯道路局部坐标中的位置。比较三段的最近候选，不能仅
     # 根据角点在相机坐标中的cz判断何时转弯；车头已经偏转时cz尤其不足。
-    qx = -cx*n[0]-cz*n[1]
-    qz = -cx*u[0]-cz*u[1]
+    qx = -cx*n[0]-(cz+axle_offset)*n[1]
+    qz = -cx*u[0]-(cz+axle_offset)*u[1]
     tangent=offset-radius
     arc_length=radius*math.pi/2
     angle_on_arc=max(0.0,min(math.pi/2,math.atan2(qz-tangent,radius-offset-qx)))
@@ -124,6 +164,7 @@ def racing_route(parameters, include_nominal=True):
             local.append((float(along),offset))
         points=[(cx+x*n[0]+z*u[0],cz+x*n[1]+z*u[1]) for x,z in local]
     x,z=route[2]
+    z += axle_offset  # 差速以驱动轮轴为原点；上方route仍留在车头投影坐标作像素复核。
     ratio=RACING_TRACK*x/max(25.0,x*x+z*z)
     ratio=max(-0.65,min(0.65,ratio))
     return dict(route=route,nominal_path=points,steering=int(round(ratio*1000)),radius=radius,
