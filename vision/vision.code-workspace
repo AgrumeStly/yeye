@@ -13,7 +13,7 @@
       ".venv": true
     },
     "python.analysis.extraPaths": [
-      "C:\\Users\\Agrum\\.kendryte\\k230_canmv_stubs\\f6ca68a0ed02f8d29d27bcf9681581e9f71209bb",
+      "C:\\Users\\Agrum\\.kendryte\\k230_canmv_stubs\\d66a9d39bfcaac7da7284d8cfb5b70ad98b77de0",
       "c:\\Users\\Agrum\\AppData\\Local\\Temp\\canmv-vscode-Agrum\\a918e6c16d0dfdfa\\remote",
       "c:\\Users\\Agrum\\AppData\\Local\\Temp\\canmv-vscode-Agrum\\a918e6c16d0dfdfa\\remote\\sdcard",
       "c:\\Users\\Agrum\\AppData\\Local\\Temp\\canmv-vscode-Agrum\\a918e6c16d0dfdfa\\remote\\data",
